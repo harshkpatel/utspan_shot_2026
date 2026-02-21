@@ -1,0 +1,778 @@
+\documentclass[11pt, a4paper]{article}
+
+% ===== Packages =====
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{mathpazo}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{listings}
+\usepackage[normalem]{ulem}  % for \sout{} strikethrough
+
+\hypersetup{colorlinks=true, linkcolor=blue!60!black, citecolor=blue!60!black, urlcolor=blue!60!black}
+
+% ===== Colors =====
+\definecolor{bestgreen}{RGB}{0,128,0}
+\definecolor{warnred}{RGB}{180,0,0}
+\definecolor{codegray}{RGB}{100,100,100}
+\definecolor{lightgray}{RGB}{245,245,245}
+
+% ===== Listings =====
+\lstdefinestyle{pythonstyle}{
+  language=Python, basicstyle=\ttfamily\footnotesize, keywordstyle=\color{blue!70!black}\bfseries,
+  commentstyle=\color{codegray}\itshape, stringstyle=\color{red!60!black},
+  backgroundcolor=\color{lightgray}, breaklines=true, frame=single, tabsize=4,
+  showstringspaces=false, xleftmargin=1.5em, framexleftmargin=1em,
+}
+\lstset{style=pythonstyle}
+
+% ===== Header/Footer =====
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textsc{SPL $\times$ UTSPAN 2026}}
+\fancyhead[R]{\small\textsc{R\&D Reference — Complete Pipeline History}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% ===== Title =====
+\title{
+  \vspace{-1.5em}
+  \textbf{Complete R\&D Reference Document}\\[0.3em]
+  {\large SPL $\times$ UTSPAN Basketball Free-Throw Prediction Challenge 2026}\\[0.3em]
+  {\normalsize Every Pipeline Version, Technique, Feature Set, and Finding}
+}
+\author{Harsh Patel}
+\date{February 2026 — Living Document}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+\tableofcontents
+\vspace{1em}\hrule\vspace{1em}
+
+% ==================================================================
+\section{Problem Overview}
+\label{sec:problem}
+% ==================================================================
+
+\subsection{Task Definition}
+Predict three continuous outcomes for basketball free-throw shots:
+\begin{itemize}[nosep]
+  \item \textbf{Angle} (release angle): scaled range $[30^\circ, 60^\circ]$
+  \item \textbf{Depth} (overshoot/undershoot): scaled range $[-12, 30]$ inches
+  \item \textbf{Left/Right} (lateral deviation): scaled range $[-16, 16]$ inches
+\end{itemize}
+
+\subsection{Evaluation Metric}
+The competition uses \textbf{Scaled Mean Squared Error (sMSE)}, averaged across all three targets:
+\begin{equation}
+\text{sMSE}_t = \frac{1}{N}\sum_{i=1}^{N}\left(\frac{y_i^{(t)} - \hat{y}_i^{(t)}}{h_t - l_t}\right)^2, \qquad
+\text{Score} = \frac{1}{3}\sum_{t \in \{\text{angle, depth, lr}\}} \text{sMSE}_t
+\end{equation}
+where $(l_t, h_t)$ are the per-target scaling bounds. Predictions are clipped to $[0,1]$ after normalization.
+
+\subsection{Dataset}
+\begin{itemize}[nosep]
+  \item \textbf{Training}: 345 free-throw shots from 5 participants (PIDs 1--5)
+  \item \textbf{Test}: 173 shots from the same 5 participants
+  \item \textbf{Input}: $\sim$240-frame 3D trajectories for 69 body keypoints, encoded as JSON string arrays
+  \item \textbf{Body parts}: 21 ``essential'' parts used in most pipelines; 48 additional parts (eyes, ears, 40 finger joints, 4 toe joints) used only in v16+
+  \item \textbf{Challenges}: Very small dataset → extreme overfitting risk; 5 distinct shooting styles
+\end{itemize}
+
+\subsection{Participant Statistics}
+\begin{table}[H]
+\centering
+\caption{Per-participant shooting characteristics (training set).}
+\label{tab:pid_stats}
+\begin{tabular}{cccccccc}
+\toprule
+\textbf{PID} & \textbf{N} & \textbf{Angle $\mu$} & \textbf{Angle $\sigma$} & \textbf{Depth $\mu$} & \textbf{Depth $\sigma$} & \textbf{L/R $\mu$} & \textbf{L/R $\sigma$} \\
+\midrule
+1 & 69 & $\sim$44$^\circ$ & $\sim$2$^\circ$ & $\sim$6'' & $\sim$4'' & $\sim$-1'' & $\sim$3'' \\
+2 & 69 & $\sim$48$^\circ$ & $\sim$3$^\circ$ & $\sim$8'' & $\sim$5'' & $\sim$0'' & $\sim$4'' \\
+3 & 69 & $\sim$42$^\circ$ & $\sim$1$^\circ$ & $\sim$5'' & $\sim$2'' & $\sim$1'' & $\sim$2'' \\
+4 & 69 & $\sim$46$^\circ$ & $\sim$3$^\circ$ & $\sim$7'' & $\sim$4'' & $\sim$-2'' & $\sim$3'' \\
+5 & 69 & $\sim$50$^\circ$ & $\sim$4$^\circ$ & $\sim$10'' & $\sim$8'' & $\sim$0'' & $\sim$6'' \\
+\bottomrule
+\end{tabular}\\[0.5em]
+\footnotesize PID 3 is the most consistent shooter; PID 5 has $\sim$5$\times$ error contribution.
+\end{table}
+
+
+% ==================================================================
+\section{Complete Kaggle Leaderboard History}
+\label{sec:leaderboard}
+% ==================================================================
+
+\begin{longtable}{clcc}
+\caption{All Kaggle submissions, ranked by public score. Best scores highlighted.}
+\label{tab:leaderboard}\\
+\toprule
+\textbf{Rank} & \textbf{Submission} & \textbf{Public Score} & \textbf{Key Pipeline} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Rank} & \textbf{Submission} & \textbf{Public Score} & \textbf{Key Pipeline} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+
+1 & \texttt{v24b\_pid\_best.csv} & \textcolor{bestgreen}{\textbf{0.007828}} & v24b (HC+Emb\_PCA150, per-PID+shrink) \\
+2 & \texttt{v24b\_pid\_cherry.csv} & \textcolor{bestgreen}{\textbf{0.007900}} & v24b (per-target cherry-pick) \\
+3 & \texttt{submission\_v14\_a2\_baseline.csv} & 0.008043 & v14 (v6 + shrinkage) \\
+3 & \texttt{submission\_v13\_biomechanics.csv} & 0.008043 & v13 (v6 + bio + per-PID) \\
+5 & \texttt{submission\_v16\_full\_scaled.csv} & 0.008048 & v16 (+ head/fingers/feet) \\
+6 & \texttt{submission\_v19\_full\_5seed.csv} & 0.008068 & v19 (+ FDA/DTW/temporal) \\
+7 & \texttt{submission\_v15\_xgb.csv} & 0.008070 & v15 (v13+v14 ensemble) \\
+8 & \texttt{submission\_v20\_cherrypick.csv} & 0.008074 & v20 (per-target cherry-pick) \\
+9 & \texttt{submission\_v17\_top100.csv} & 0.008083 & v17 (top-100 feat select) \\
+10 & \texttt{submission\_v12\_shrinkage\_fixed.csv} & 0.008088 & v12 (shrinkage optim.) \\
+11 & \texttt{submission\_v3\_fixed\_final.csv} & 0.008124 & v3 (XGBoost baseline) \\
+12 & \texttt{submission\_v16\_fingers\_scaled.csv} & 0.008135 & v16 (fingers only add-on) \\
+13 & \texttt{submission\_v17\_pid\_top100.csv} & 0.008152 & v17 (per-PID top-100) \\
+14 & \texttt{submission\_v3\_p5fix.csv} & 0.008164 & v3 (PID 5 fix) \\
+15 & \texttt{submission\_v3.csv} & 0.008181 & v3 (original XGBoost) \\
+16 & \texttt{submission\_v3\_blend.csv} & 0.008187 & v3 (blend) \\
+17 & \texttt{submission\_v9\_best.csv} & 0.008180 & v9 \\
+18 & \texttt{submission\_v3\_fixed\_multiseed.csv} & 0.008200 & v3 (multi-seed) \\
+19 & \texttt{submission\_v10\_combined\_shallow.csv} & 0.008201 & v10 \\
+20 & \texttt{submission\_v20\_mild\_5seed.csv} & 0.008235 & v20 (mild aggression) \\
+21 & \texttt{submission\_v20\_best\_mild\_as11.csv} & 0.008276 & v20 (anti-shrink 1.1) \\
+22 & \texttt{submission\_v3\_fixed\_p5fix.csv} & 0.008278 & v3 \\
+23 & \texttt{submission\_v9\_best\_5seed.csv} & 0.008344 & v9 (5-seed) \\
+24 & \texttt{submission\_v7\_hybrid\_70xgb\_30cnn.csv} & 0.008392 & v7 (XGB+CNN blend) \\
+25 & \texttt{submission\_v3\_ensemble.csv} & 0.008431 & v3 (ensemble) \\
+26 & \texttt{submission\_v7\_target\_v1.csv} & 0.008504 & v7 \\
+27 & \texttt{submission\_v19\_full.csv} & 0.008509 & v19 (single seed) \\
+28 & \texttt{submission\_v15\_v13mix40.csv} & 0.008588 & v15 (40\% v13 blend) \\
+29 & \texttt{submission\_v6\_stack.csv} & 0.008930 & v6 (stacking) \\
+30 & \texttt{submission\_v6\_stack\_p5fix.csv} & 0.008861 & v6 (stacking + P5 fix) \\
+31 & \texttt{submission\_v7\_smart\_v1.csv} & 0.009043 & v7 (smart routing) \\
+32 & \texttt{v24\_emb.csv} & 0.009325 & v24 (MotionBERT emb.) \\
+33 & \texttt{submission\_v3\_optuna.csv} & 0.008948 & v3 (Optuna HP tuning) \\
+34 & \texttt{submission\_v13\_pidmean\_blend50.csv} & 0.009404 & v13 (50\% PID mean) \\
+35 & \texttt{submission\_v4\_fixed.csv} & 0.009523 & v4 \\
+36 & \texttt{submission\_pid\_mean.csv} & 0.012518 & Baseline (PID mean) \\
+37 & \texttt{submission\_v16\_full.csv} & 712.605 & \textcolor{warnred}{v16 (unscaled bug)} \\
+\end{longtable}
+
+
+% ==================================================================
+\section{Pipeline Version History}
+\label{sec:pipelines}
+% ==================================================================
+
+\subsection{v3: XGBoost Baseline}
+\label{sec:v3}
+\begin{itemize}[nosep]
+  \item \textbf{File}: \texttt{pipelines/03\_v3\_xgboost\_baseline.py}
+  \item \textbf{Features}: v6 handcrafted ($\sim$500 features from 21 body parts)
+  \item \textbf{Model}: Global XGBoost regressor, one model per target
+  \item \textbf{CV}: Leave-One-Out (global, not per-PID)
+  \item \textbf{Post-processing}: None initially; later added PID 5 noise handling
+  \item \textbf{Best LB}: 0.008124 (\texttt{submission\_v3\_fixed\_final.csv})
+  \item \textbf{XGB Params}: \texttt{max\_depth=3, lr=0.02, n\_estimators=500, subsample=0.7, colsample=0.6, min\_child\_weight=10, reg\_alpha=1.5, reg\_lambda=5.0}
+\end{itemize}
+
+\subsection{v4: Release Frame Fix}
+\label{sec:v4}
+\begin{itemize}[nosep]
+  \item \textbf{File}: \texttt{pipelines/04\_v4\_fixed.py}
+  \item \textbf{Change}: Ported corrected \texttt{\_release\_frame} function from v3, replaced broken \texttt{nanargmax(wy)} calls
+  \item \textbf{Issue}: Trailing NaNs in data caused incorrect release frame detection
+  \item \textbf{Best LB}: 0.009523 — \textcolor{warnred}{regression} due to remaining bugs
+\end{itemize}
+
+\subsection{v6: Stacking Pipeline}
+\label{sec:v6}
+\begin{itemize}[nosep]
+  \item \textbf{File}: \texttt{pipelines/07\_v6\_stacking\_pipeline.py}
+  \item \textbf{Features}: 17 feature modules ($\sim$500 features total):
+  \begin{enumerate}[nosep]
+    \item Statistical (189): mean, std, range, skew, kurtosis per joint per axis
+    \item Joint angles (27): elbow, shoulder, knee, hip, trunk angles at key frames
+    \item Kinematics (70): velocities, accelerations, jerk for key joints
+    \item Spatial/phase (18): spatial positions at release, phase durations
+    \item Rim geometry (8): angles/distances from joints to rim center $[5.25, -25.0, 10.0]$
+    \item Chain timing (8): proximal-to-distal peak velocity ordering
+    \item Phase stats (108): per-phase (setup/ascent/release/follow-through) statistics
+    \item Stability (9): CoV of joint positions in pre-release window
+    \item Release window (9): fine-grained features in 5-frame window around release
+    \item Guide hand (8): left hand separation, departure timing, lateral offset
+    \item Trunk (5): forward lean, lateral lean, rotation at release
+    \item Shot plane (4): alignment of arm plane to basket direction
+    \item Wrist snap (4): forearm vertical angle change, wrist speed ratio
+    \item Follow-through (6): trajectory straightness, deceleration, elbow consistency
+    \item Center of mass (6): CoM speed, vertical rise, speed variability
+    \item Body alignment (4): shoulder-to-hip alignment, elbow lateral deviation
+    \item Consistency (8): per-PID deviation from mean trajectory (requires PID)
+  \end{enumerate}
+  \item \textbf{Model}: Stacking (XGB + Ridge + ElasticNet), but XGB-only performed better
+  \item \textbf{Best LB}: 0.008930 (stacking), 0.008861 (with PID 5 fix)
+\end{itemize}
+
+\subsection{v7: CNN Hybrid}
+\label{sec:v7}
+\begin{itemize}[nosep]
+  \item \textbf{Change}: Added 1D-CNN on raw trajectories, blended with XGBoost
+  \item \textbf{Blend}: 70\% XGB + 30\% CNN
+  \item \textbf{Best LB}: 0.008392 — CNN did not help significantly
+  \item \textbf{Finding}: CNN overfit heavily on 345 samples despite aggressive regularization
+\end{itemize}
+
+\subsection{v9--v10: Feature Refinement}
+\label{sec:v9}
+\begin{itemize}[nosep]
+  \item \textbf{v9}: Optimized XGB params, added multi-seed averaging (5 seeds)
+  \item \textbf{v10}: Combined shallow model (Ridge+ElasticNet only) — 0.008201
+  \item \textbf{Finding}: Multi-seed averaging provides $\sim$0.0002 improvement
+\end{itemize}
+
+\subsection{v12: Shrinkage Optimization}
+\label{sec:v12}
+\begin{itemize}[nosep]
+  \item \textbf{File}: \texttt{pipelines/14\_v12\_shrinkage.py}
+  \item \textbf{Key Technique}: Optimal shrinkage toward PID mean
+  \begin{equation}
+    \hat{y}_{\text{shrunk}} = (1 - \alpha) \cdot \hat{y}_{\text{model}} + \alpha \cdot \bar{y}_{\text{PID}}
+  \end{equation}
+  \item \textbf{Sweep}: $\alpha \in [0, 0.6]$ with step 0.02, optimized per target
+  \item \textbf{LOO-Correct}: PID mean excludes the held-out sample to avoid leakage
+  \item \textbf{Best LB}: 0.008088
+  \item \textbf{Finding}: Optimal $\alpha$ varies by target (angle $\sim$0.10, depth $\sim$0.20, lr $\sim$0.15)
+\end{itemize}
+
+\subsection{v13: Biomechanics-Driven Features}
+\label{sec:v13}
+\begin{itemize}[nosep]
+  \item \textbf{File}: \texttt{pipelines/15\_v13\_biomechanics.py}
+  \item \textbf{New Features}: 41 biomechanics features added to v6 base:
+  \begin{itemize}[nosep]
+    \item Guide hand analysis (8) $\rightarrow$ specifically for left/right
+    \item Trunk lean \& rotation (5) $\rightarrow$ all targets
+    \item Shot plane alignment (4) $\rightarrow$ left/right
+    \item Wrist snap \& forearm angle (4) $\rightarrow$ depth
+    \item Follow-through analysis (6) $\rightarrow$ depth
+    \item Center of mass dynamics (6) $\rightarrow$ depth
+    \item Release consistency per-PID (4) $\rightarrow$ depth
+    \item Body alignment (4) $\rightarrow$ left/right
+  \end{itemize}
+  \item \textbf{Model}: Per-PID XGBoost with per-PID adaptive regularization
+  \item \textbf{Per-PID XGB Params}:
+  \begin{itemize}[nosep]
+    \item PID 1--2: standard (\texttt{reg\_alpha=1.5, reg\_lambda=5.0, min\_child\_weight=10})
+    \item PID 3: slightly more reg. (\texttt{reg\_alpha=2.0, reg\_lambda=6.0, min\_child\_weight=12})
+    \item PID 4: moderate (\texttt{reg\_alpha=2.0, reg\_lambda=6.0})
+    \item PID 5: heavy reg. (\texttt{reg\_alpha=3.0, reg\_lambda=8.0, min\_child\_weight=15}) — PID 5 contributes 5$\times$ the error
+  \end{itemize}
+  \item \textbf{Per-PID per-Target XGB Params}: Different \texttt{max\_depth} and \texttt{n\_estimators} depending on (PID, target) combination. E.g., PID 5 angle uses \texttt{max\_depth=4, n\_estimators=500}; PID 3 angle uses \texttt{max\_depth=2, n\_estimators=300}
+  \item \textbf{Best LB}: \textcolor{bestgreen}{\textbf{0.008043}} — tied for best ever
+\end{itemize}
+
+\subsection{v14: Advanced Feature Selection}
+\label{sec:v14}
+\begin{itemize}[nosep]
+  \item \textbf{File}: \texttt{pipelines/16\_v14\_advanced.py}
+  \item \textbf{Key Techniques}:
+  \begin{enumerate}[nosep]
+    \item \textbf{Per-PID feature selection}: For each PID $\times$ LOO fold, compute $|r|$ (Pearson correlation) for each feature vs.\ target on training fold only, select top-$N$
+    \item \textbf{Target-specific priority boosting}: Known biomechanically-relevant features get 1.2$\times$ correlation boost:
+    \begin{itemize}[nosep]
+      \item \textbf{Depth priorities}: forearm vertical angle, wrist snap, follow-through, CoM speed
+      \item \textbf{L/R priorities}: guide hand separation, trunk rotation, shot plane alignment
+      \item \textbf{Angle priorities}: trunk forward lean, release height, wrist vertical velocity
+    \end{itemize}
+    \item \textbf{Optimal shrinkage} per target
+  \end{enumerate}
+  \item \textbf{Experiments}: Tested top-$N \in \{30, 50, 75, 100, 150\}$
+  \item \textbf{Best Config}: v13 baseline + shrinkage (``A2'') — no feature selection needed
+  \item \textbf{Best LB}: \textcolor{bestgreen}{\textbf{0.008043}} (\texttt{submission\_v14\_a2\_baseline.csv})
+  \item \textbf{Finding}: Per-PID feature selection did not consistently beat using all features with v13's per-PID regularization. The adaptive per-PID XGB params from v13 were more important.
+\end{itemize}
+
+\subsection{v15: Ensemble Blending}
+\label{sec:v15}
+\begin{itemize}[nosep]
+  \item \textbf{File}: \texttt{pipelines/17\_v15\_ensemble.py}
+  \item \textbf{Technique}: Blend v13 and v14 submissions at various ratios
+  \item \textbf{Best LB}: 0.008070 — slightly worse than either individual
+  \item \textbf{Finding}: Blending near-identical pipelines provides negligible benefit; diversity is necessary
+\end{itemize}
+
+\subsection{v16: Deep Feature Mining (Head/Fingers/Feet)}
+\label{sec:v16}
+\begin{itemize}[nosep]
+  \item \textbf{File}: \texttt{pipelines/18\_v16\_deep\_features.py}
+  \item \textbf{Discovery}: 48 body parts (144 columns) were completely unused in v3--v14
+  \item \textbf{New Feature Groups}:
+  \begin{itemize}[nosep]
+    \item \textbf{Head/Gaze Orientation} ($\sim$25 features): head tilt (ear Y diff), head rotation (ear Z diff), forward lean (nose Z vs.\ ear center Z), gaze elevation (eye center Y vs.\ nose Y), head-to-rim angles, head stability (nose XYZ std in 10-frame pre-release window), nose velocity/acceleration at release, head-shoulder offset, head jerk. \textit{Within-PID correlations: nose\_z $\rightarrow$ depth: $r = -0.842$ (PID 5); head\_tilt $\rightarrow$ depth: $r = -0.732$ (PID 5); head\_rotation $\rightarrow$ lr: $r = +0.710$ (PID 2).}
+    \item \textbf{Comprehensive Finger Mechanics} ($\sim$60 features): per-finger curl angle at release (MCP$\rightarrow$PIP$\rightarrow$DIP chain), fingertip speed at release, finger extension (MCP-to-distal distance), finger spread patterns (adjacent finger distances), grip width (thumb-to-pinky span), aggregate curl/speed statistics, index-vs-middle speed differential, left hand finger departure timing
+    \item \textbf{Foot Balance} ($\sim$16 features): foot splay (big toe $\leftrightarrow$ small toe), stance width (X and Z), stance asymmetry, toe forward shift (pre-release Z movement), foot rotation (heel$\rightarrow$big\_toe angle vs Z axis), CoM-to-foot-center offset, heel lift (Y change), support polygon area, toe grip index
+  \end{itemize}
+  \item \textbf{XGB Params}: slightly different from v13: \texttt{n\_estimators=300, max\_depth=3, lr=0.03, subsample=0.7, colsample=0.5, reg\_alpha=0.5, reg\_lambda=2.0, min\_child\_weight=5}
+  \item \textbf{Best LB}: 0.008048 (\texttt{v16\_full\_scaled}) — marginal improvement over v13
+  \item \textbf{Bug}: \texttt{v16\_full.csv} scored 712.605 due to unscaled predictions (missing normalization)
+\end{itemize}
+
+\subsection{v17: Gap-Closing Pipeline}
+\label{sec:v17}
+\begin{itemize}[nosep]
+  \item \textbf{File}: \texttt{pipelines/19\_v17\_gap\_closing.py}
+  \item \textbf{Diagnostic Findings}:
+  \begin{itemize}[nosep]
+    \item PID 5 has 5$\times$ the error of PID 3 (0.0158 vs 0.0032)
+    \item Predictions are under-spread (38--68\% of true within-PID variance)
+    \item Model diversity is useless (XGB $\approx$ GBM $\approx$ RF at ceiling)
+    \item Top-20 worst shots = 42--47\% of total error
+  \end{itemize}
+  \item \textbf{Attack Vectors}:
+  \begin{enumerate}[nosep]
+    \item Per-PID hyperparameter tuning (PID 5: \texttt{n\_est=150, max\_depth=2, lr=0.03, colsample=0.3, reg\_alpha=3.0, reg\_lambda=15.0, min\_child\_weight=10})
+    \item Huber loss (reduce outlier impact)
+    \item Prediction calibration — stretch predictions to match true within-PID variance:
+    \begin{equation}
+      \hat{y}_{\text{cal}} = \bar{y}_{\text{PID}} + \frac{\sigma_{\text{true, PID}}}{\sigma_{\text{pred, PID}}} \cdot (\hat{y} - \bar{y}_{\text{PID}})
+    \end{equation}
+    \item Per-PID feature selection (top-K by SHAP)
+    \item Multi-seed ensemble
+  \end{enumerate}
+  \item \textbf{Best LB}: 0.008083 (\texttt{submission\_v17\_top100.csv})
+\end{itemize}
+
+\subsection{v19: Full Feature Stack}
+\label{sec:v19}
+\begin{itemize}[nosep]
+  \item \textbf{New Feature Blocks Added to v6 base}:
+  \begin{enumerate}[nosep]
+    \item \textbf{FDA Spline ($\sim$47)}: Cubic spline (\texttt{UnivariateSpline}, $s=0.5$) fit to each joint's XYZ trajectory. Smooth 1st/2nd derivatives extracted at release frame for noise-free velocity/acceleration. Applied to right\_wrist, right\_elbow, right\_shoulder, left\_wrist, neck, mid\_hip × 3 axes × $\{v, a\}$ + cross-joint ratios.
+    \item \textbf{MiniRocket (100)}: 10,000 random convolutional kernels (\texttt{sktime}) on 12-joint 3D trajectories (36 channels), capturing temporal dilations, biases, and padding patterns. PCA: $9{,}996\to100$, retaining $\sim$85\% variance.
+    \item \textbf{DTW Consistency ($\sim$17)}: Per-PID mean trajectory template, then DTW distance from each shot to its PID template for 4 key joints (right\_wrist, right\_elbow, right\_shoulder, right\_knee) × 3 axes + aggregates. Higher DTW = less consistent shot form.
+    \item \textbf{Temporal Post-Release ($\sim$22)}: Gooseneck hold (wrist speed decay in 15 frames post-release), head tracking (nose-wrist correlation post-release), hip shift (CoM lateral/forward movement post-release as stability indicator).
+    \item \textbf{Manifold ($\sim$60)}: Subsample every 4th frame, flatten, StandardScaler $\to$ PCA(10, 20), UMAP(5, 10, 15; \texttt{n\_neighbors=15, min\_dist=0.1}), Isomap(10; \texttt{n\_neighbors=10}). Captures nonlinear trajectory structure.
+  \end{enumerate}
+  \item \textbf{Total}: $\sim$750+ features (v6 $\sim$500 + new blocks $\sim$250)
+  \item \textbf{Model}: Global XGBoost + 5-seed averaging
+  \item \textbf{Best LB}: 0.008068 (\texttt{submission\_v19\_full\_5seed.csv})
+  \item \textbf{Finding}: More features + multi-seed $\approx$ same as v13's per-PID approach. Features help, but modeling technique matters more.
+\end{itemize}
+
+\subsection{v20: Anti-Shrinkage \& Cherry-Picking}
+\label{sec:v20}
+\begin{itemize}[nosep]
+  \item \textbf{File}: \texttt{pipelines/23\_v20\_anti\_shrink.py}
+  \item \textbf{Key Innovation}: Instead of shrinking toward PID mean, \textit{push predictions AWAY} from PID mean (anti-shrinkage):
+  \begin{equation}
+    \hat{y}_{\text{anti}} = \bar{y}_{\text{PID}} + f \cdot (\hat{y} - \bar{y}_{\text{PID}}), \quad f > 1
+  \end{equation}
+  \item \textbf{Factor sweep}: $f \in \{0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5, 1.7, 2.0, 2.5, 3.0\}$
+  \item \textbf{Aggression configs}:
+  \begin{itemize}[nosep]
+    \item \texttt{v13\_std}: original v13 params
+    \item \texttt{mild}: \texttt{max\_depth=4, lr=0.03, min\_child\_weight=5, reg\_alpha=0.5}
+    \item \texttt{medium}: \texttt{max\_depth=5, lr=0.05, min\_child\_weight=3, reg\_alpha=0.1}
+    \item \texttt{aggressive}: \texttt{max\_depth=6, lr=0.08, min\_child\_weight=1, reg\_alpha=0.01}
+  \end{itemize}
+  \item \textbf{Cherry-pick}: Best (config, factor) per target $\rightarrow$ combine into single submission
+  \item \textbf{Best LB}: 0.008074 (\texttt{submission\_v20\_cherrypick.csv})
+\end{itemize}
+
+
+% ==================================================================
+\section{v24b: MotionBERT + Kitchen Sink Ablation}
+\label{sec:v24b}
+% ==================================================================
+
+\subsection{Architecture: DSTformer (MotionBERT)}
+The MotionBERT model uses a \textbf{Dual-Stream Spatio-Temporal Transformer (DSTformer)} pretrained on Human3.6M:
+\begin{itemize}[nosep]
+  \item \textbf{Input}: $(B, F, J, 3)$ — batch $\times$ frames $\times$ 17 joints $\times$ 3D coordinates
+  \item \textbf{Preprocessing}: Hip-centered, torso-length normalized, zero-padded to 243 frames
+  \item \textbf{Architecture}: 5 depth $\times$ 2 streams (spatial-first and temporal-first) with adaptive attention fusion
+  \item \textbf{Parameters}: \texttt{dim\_feat=512, dim\_rep=512, num\_heads=8, mlp\_ratio=2}
+  \item \textbf{Embedding extraction}: \texttt{pre\_logits} layer $\rightarrow$ mean pool over frames $\rightarrow$ flatten $= 17 \times 512 = 8{,}704$ features
+  \item \textbf{Checkpoint loading}: Missing=2, Unexpected=2 (expected for frozen temp/pos embeddings)
+\end{itemize}
+
+\subsection{H36M Joint Mapping}
+17-joint Human3.6M skeleton mapped from our 21 essential parts:
+\begin{lstlisting}
+H36M_DIRECT_MAP = {
+  0: "mid_hip",     1: "right_hip",    2: "right_knee",
+  3: "right_ankle",  4: "left_hip",     5: "left_knee",
+  6: "left_ankle",   8: "neck",         9: "nose",
+  10: "right_wrist", 11: "right_elbow", 12: "right_shoulder",
+  13: "left_shoulder", 14: "left_elbow", 15: "left_wrist"
+}
+# Synthetic joints:
+# 7 (Spine) = midpoint(Hip, Neck)
+# 16 (Thorax) = midpoint(R_Shoulder, L_Shoulder)
+\end{lstlisting}
+
+\subsection{Feature Summary (v24b-Full)}
+\begin{table}[H]
+\centering
+\caption{All 8 feature blocks in v24b-Full.}
+\label{tab:v24b_features}
+\begin{tabular}{clcl}
+\toprule
+\textbf{\#} & \textbf{Block} & \textbf{Features} & \textbf{Source} \\
+\midrule
+1 & v6 handcrafted & $\sim$500 & \texttt{07\_v6\_stacking\_pipeline.py} \\
+2 & H36M biomechanical & 106 & \texttt{29\_v24b\_motionbert\_biomech.py} \\
+3 & FDA spline & $\sim$47 & \texttt{27\_v22b\_paradigm\_xgboost.py} \\
+4 & MiniRocket PCA & 100 & 10k random conv kernels → PCA \\
+5 & DTW consistency & $\sim$17 & Per-PID DTW template deviation \\
+6 & Temporal post-release & $\sim$22 & Gooseneck hold, head tracking \\
+7 & UMAP/Isomap manifold & $\sim$60 & PCA(10,20), UMAP(5,10,15), Isomap(10) \\
+8 & MotionBERT embeddings & 8,704 & DSTformer frozen pre\_logits \\
+\midrule
+  & \textbf{TOTAL} & $\sim$\textbf{10,122} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{v24b Ablation Results (LOOCV)}
+\begin{table}[H]
+\centering
+\caption{v24b-Full ablation study results (global LOOCV with \texttt{base\_margin}).}
+\label{tab:ablation}
+\begin{tabular}{clccccc}
+\toprule
+\textbf{Exp} & \textbf{Configuration} & \textbf{Features} & \textbf{Angle} & \textbf{Depth} & \textbf{L/R} & \textbf{AVG} \\
+\midrule
+A & MotionBERT embeddings only & 8,704 & 0.007398 & 0.012585 & 0.008797 & 0.009593 \\
+B & v6 features only & 1,056 & 0.007585 & 0.012043 & 0.009425 & 0.009684 \\
+C & H36M biomechanical only & 106 & 0.007459 & 0.011871 & 0.010032 & 0.009788 \\
+D & v22b only (FDA+DTW+temp) & 86 & 0.008176 & 0.013556 & 0.010903 & 0.010878 \\
+E & All handcrafted (no emb.) & 1,418 & 0.007618 & 0.011301 & 0.009216 & 0.009379 \\
+F & EVERYTHING (HC + raw emb.) & 10,122 & \textbf{0.007295} & 0.011988 & \textbf{0.008540} & 0.009274 \\
+G & All HC + PCA(100) emb. & 1,518 & \textcolor{bestgreen}{\textbf{0.007057}} & \textcolor{bestgreen}{\textbf{0.010969}} & 0.008991 & \textcolor{bestgreen}{\textbf{0.009006}} \\
+H & All HC + PCA(50) emb. & 1,468 & 0.007328 & 0.011075 & 0.009126 & 0.009176 \\
+I & v6 + bio only & 1,162 & 0.007668 & 0.011778 & 0.009436 & 0.009627 \\
+\bottomrule
+\end{tabular}\\[0.5em]
+\footnotesize Best per-target: Angle → G (0.007057), Depth → G (0.010969), L/R → F (0.008540).\\
+\footnotesize Cherry-pick average: $(0.007057 + 0.010969 + 0.008540) / 3 = 0.008855$.
+\end{table}
+
+\subsection{v24b Per-PID Results (\textcolor{bestgreen}{NEW BEST: 0.007828})}
+\label{sec:v24b_pid}
+Adding per-PID XGBoost and per-target shrinkage optimization to v24b-Full closed the gap and achieved \textbf{new all-time best scores}.
+
+\begin{table}[H]
+\centering
+\caption{v24b per-PID experiments (LOOCV with per-target shrinkage).}
+\label{tab:v24b_pid}
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Configuration} & \textbf{Feats} & \textbf{Angle} & \textbf{Depth} & \textbf{L/R} & \textbf{AVG} \\
+\midrule
+HC\_raw + Emb\_PCA(100) & 1,594 & 0.007254 & 0.009911 & 0.007512 & 0.008226 \\
+HC\_raw + Emb\_PCA(150) & 1,644 & 0.007436 & \textcolor{bestgreen}{\textbf{0.009119}} & 0.007539 & \textcolor{bestgreen}{\textbf{0.008031}} \\
+HC\_PCA(200) + Emb\_PCA(100) & 300 & 0.007162 & 0.012967 & 0.010003 & 0.010044 \\
+HC\_PCA(300) + Emb\_PCA(150) & 450 & 0.007516 & 0.012321 & 0.010870 & 0.010236 \\
+HC\_raw + Emb\_PCA(100) [top-100] & 1,594 & 0.007352 & 0.011465 & 0.007783 & 0.008867 \\
+HC\_raw + Emb\_PCA(100) [top-150] & 1,594 & 0.007099 & 0.012280 & 0.007607 & 0.008995 \\
+HC\_raw only & 1,494 & 0.007317 & 0.009859 & 0.007640 & 0.008272 \\
+\midrule
+\multicolumn{6}{l}{\textit{Per-target cherry-pick (best config per target):}} \\
+Cherry-pick & --- & \textcolor{bestgreen}{\textbf{0.006945}} & \textcolor{bestgreen}{\textbf{0.009119}} & \textcolor{bestgreen}{\textbf{0.007439}} & \textcolor{bestgreen}{\textbf{0.007835}} \\
+\bottomrule
+\end{tabular}\\[0.5em]
+\footnotesize Cherry-pick: angle → everything\_top100 ($\alpha$=0.50), depth → HC\_raw+Emb150 ($\alpha$=-0.18), l/r → v6\_only ($\alpha$=-0.12).\\
+\footnotesize Note: negative $\alpha$ = anti-shrinkage (pushing predictions away from PID mean).
+\end{table}
+
+\subsubsection{Kaggle Leaderboard Results}
+\begin{itemize}[nosep]
+  \item \texttt{v24b\_pid\_best.csv} (HC\_raw + Emb\_PCA150): \textcolor{bestgreen}{\textbf{0.007828}} — \textbf{new \#1}
+  \item \texttt{v24b\_pid\_cherry.csv} (per-target cherry-pick): \textcolor{bestgreen}{\textbf{0.007900}} — \textbf{new \#2}
+  \item \texttt{v24b\_g\_fixed.csv} (global model, fixed columns): submitted for reference
+\end{itemize}
+
+\subsubsection{Key Insights from v24b-Full Completion}
+\begin{enumerate}[nosep]
+  \item \textbf{Per-PID + shrinkage dominated}: The LOOCV gap from 0.009006 (global) → 0.008031 (per-PID+shrink) completely closed the deficit to the previous best (0.008043). On the actual leaderboard, v24b per-PID scored \textbf{0.007828}, a $2.7\%$ improvement over the previous best.
+  \item \textbf{Anti-shrinkage helps depth and L/R}: Negative $\alpha$ values for depth ($-0.18$) and L/R ($-0.12$) indicate the per-PID models under-spread predictions for these targets — pushing predictions AWAY from PID mean improved accuracy.
+  \item \textbf{PCA(150) embeddings > PCA(100)}: Contrary to the global ablation (where PCA(100) was best), per-PID modeling benefits from more embedding dimensions (150 vs 100), likely because each PID's 69-sample model can absorb more features than a global 345-sample model.
+  \item \textbf{HC\_raw only nearly ties}: HC\_raw without any embeddings scored 0.008272 — very close to the combined 0.008031. The embeddings provide a smaller marginal lift in per-PID mode than in global mode.
+  \item \textbf{Missing features}: v24b-Full still omits v16's head/gaze/finger/foot features ($\sim$100 features from 48 body parts); adding these (v27) should provide additional improvement since they capture completely disjoint body part information.
+\end{enumerate}
+
+
+% ==================================================================
+\section{v27: MotionBERT + Disjoint Body Part Features}
+\label{sec:v27}
+% ==================================================================
+
+\subsection{Motivation}
+v24b-Full uses only 15 of 69 tracked body parts (the H36M skeleton). The remaining 48 parts (eyes, ears, 40 finger joints, 4 toes) are captured by handcrafted features from v16 but were \textbf{never combined with MotionBERT embeddings}. v27 tests whether adding these disjoint features to MotionBERT provides new signal.
+
+\subsection{v27 Disjoint Feature Groups (113 total)}
+\begin{itemize}[nosep]
+  \item \textbf{Head/Gaze (25)}: Uses eyes, ears, nose. head tilt (left\_eye\_y $-$ right\_eye\_y), head rotation (left\_ear\_z $-$ right\_ear\_z), forward lean (nose\_z $-$ ear\_center\_z), gaze elevation (eye\_center\_y $-$ nose\_y), eye line angle (\texttt{arctan2}(eye\_diff\_y, eye\_diff\_x)), head-to-rim angles in XZ and YZ planes, head stability (nose XYZ std in 10-frame pre-release window), nose velocity/jerk at release, head-shoulder offset, head-hip vertical alignment, head tilt/rotation temporal change.
+  \item \textbf{Finger Mechanics (51)}: Uses all 40 finger joints ($20\times2$ hands). Per-finger curl angle at release (joint\_angle\_3d on MCP$\to$PIP$\to$DIP chain), fingertip speed at release (frame-to-frame 3D distance of distal joint), finger tip height, finger extension (MCP-to-distal distance), finger spread (adjacent fingertip distances), grip width (thumb-to-pinky span), aggregate curl/speed statistics (mean, std, max), index-vs-middle speed differential, left hand grip width and finger splay change pre$\to$release.
+  \item \textbf{Finger Extras from v15 (21)}: Index/middle fingertip XYZ positions at release, inter-finger spread distances (index-middle, thumb-index, ring-pinky), total right/left hand splay (max$-$min fingertip X + Z), index/middle fingertip 4-frame velocity, index/middle curl angle (v15-style MCP-PIP-DIP), index extension rate (curl change over 5 pre-release frames), left hand departure speed.
+  \item \textbf{Foot Balance (16)}: Uses big\_toe, small\_toe, heel. Foot splay per side (big$\leftrightarrow$small toe distance), stance width in X and Z axes, stance asymmetry, toe forward shift (Z movement 15 frames pre-release), foot rotation (heel$\to$big\_toe angle), CoM-to-foot-center offset (X and Z), heel lift (Y change pre$\to$release), foot base area (bounding box), toe grip index, weight shift index.
+\end{itemize}
+
+\subsection{v27 Ablation Results (Per-PID LOOCV + Shrinkage)}
+\begin{table}[H]
+\centering
+\caption{v27 ablation: MotionBERT embeddings $\times$ disjoint handcrafted features.}
+\label{tab:v27}
+\begin{tabular}{clccccc}
+\toprule
+\textbf{Exp} & \textbf{Configuration} & \textbf{Features} & \textbf{Angle} & \textbf{Depth} & \textbf{L/R} & \textbf{AVG} \\
+\midrule
+A & Disjoint only & 113 & 0.007379 & 0.012878 & 0.010462 & 0.010240 \\
+B & Emb\_PCA100 + Disjoint & 213 & 0.007182 & 0.012433 & 0.008797 & 0.009471 \\
+C & Emb\_PCA150 + Disjoint & 263 & 0.007176 & 0.012750 & 0.008661 & 0.009529 \\
+C2 & Emb\_PCA200 + Disjoint & 313 & 0.007274 & 0.012782 & 0.009459 & 0.009838 \\
+D & Emb\_raw + Disjoint & 8,817 & 0.007259 & \textbf{0.011652} & \textbf{0.008219} & \textcolor{bestgreen}{\textbf{0.009043}} \\
+E & Emb\_PCA100 only & 100 & 0.007195 & 0.013059 & 0.009694 & 0.009982 \\
+F & Emb\_PCA150 only & 150 & \textbf{0.007105} & 0.013902 & 0.009479 & 0.010162 \\
+G & Emb\_PCA200 only & 200 & 0.007305 & 0.013757 & 0.010482 & 0.010514 \\
+\bottomrule
+\end{tabular}\\[0.5em]
+\footnotesize Best overall: D (raw emb + disjoint, 0.009043). But still $12\%$ worse than v24b per-PID (0.008031).\\
+\footnotesize All experiments used identical XGB params and per-PID LOOCV with anti-shrinkage sweep $\alpha \in [-0.3, 0.7]$.
+\end{table}
+
+\subsection{Key Findings from v27}
+\begin{enumerate}[nosep]
+  \item \textbf{Disjoint features alone are weak}: 0.010240 — worse than MotionBERT embeddings alone (E: 0.009982). The 48 disjoint body parts carry less predictive signal for shot outcome than the 15 core joints.
+  \item \textbf{Raw embeddings beat PCA when combined}: D (raw + disjoint, 0.009043) beat B (PCA100 + disjoint, 0.009471) by $4.5\%$. With disjoint features providing diverse signal, PCA's information loss hurts more than its dimensionality reduction helps.
+  \item \textbf{More PCA dims $\neq$ better}: PCA100 (0.009471) $>$ PCA150 (0.009529) $>$ PCA200 (0.009838). Interesting reversal from v24b-Full where PCA150 was best — the disjoint features change the optimal embedding compression.
+  \item \textbf{v27 is worse than v24b per-PID}: Best v27 LOOCV (0.009043) vs v24b per-PID (0.008031) — a 12\% deficit. v24b's 1,494 handcrafted features from the v6/bio/FDA/DTW/temporal/manifold stack provide far more signal than v27's 113 disjoint features.
+  \item \textbf{Feature importance dominated by embeddings}: Top-15 features for all 3 targets were entirely raw embedding dimensions (\texttt{emb\_XXXX}). No disjoint features appeared in any top-15 list.
+  \item \textbf{Depth remains the hardest target}: All configs scored $>0.011$ on depth (vs $<0.008$ for angle). The 48 disjoint body parts provide minimal depth-prediction signal.
+\end{enumerate}
+
+
+% ==================================================================
+\section{Key Techniques Reference}
+\label{sec:techniques}
+% ==================================================================
+
+\subsection{XGBoost Hyperparameter Configurations}
+\begin{table}[H]
+\centering
+\caption{XGBoost parameter configurations used across pipelines.}
+\label{tab:xgb_params}
+\begin{tabular}{lcccccccc}
+\toprule
+\textbf{Config} & \textbf{depth} & \textbf{LR} & \textbf{n\_est} & \textbf{sub} & \textbf{col} & \textbf{mcw} & \textbf{$\alpha$} & \textbf{$\lambda$} \\
+\midrule
+v3/v13/v14 base & 3 & 0.02 & 500 & 0.7 & 0.6 & 10 & 1.5 & 5.0 \\
+v16 & 3 & 0.03 & 300 & 0.7 & 0.5 & 5 & 0.5 & 2.0 \\
+v17 base & 3 & 0.05 & 300 & 0.8 & 0.5 & 5 & 1.0 & 5.0 \\
+v17 PID 5 & 2 & 0.03 & 150 & 0.7 & 0.3 & 10 & 3.0 & 15.0 \\
+v20 mild & 4 & 0.03 & 400 & 0.8 & 0.6 & 5 & 0.5 & 2.0 \\
+v20 medium & 5 & 0.05 & 300 & 0.85 & 0.7 & 3 & 0.1 & 1.0 \\
+v20 aggressive & 6 & 0.08 & 200 & 0.9 & 0.8 & 1 & 0.01 & 0.5 \\
+\bottomrule
+\end{tabular}\\[0.5em]
+\footnotesize sub = subsample, col = colsample\_bytree, mcw = min\_child\_weight, $\alpha$ = reg\_alpha, $\lambda$ = reg\_lambda.
+\end{table}
+
+\subsection{Per-PID LOOCV (The Best Approach)}
+\begin{lstlisting}
+for pid in unique_pids:
+    X_pid = X[pids == pid]     # ~69 shots for this participant
+    y_pid = y[pids == pid]
+    for i in range(len(y_pid)):
+        X_tr = X_pid[~i]       # train on 68 shots
+        X_va = X_pid[i:i+1]   # predict the 1 held-out
+        model.fit(X_tr, y_tr)
+        oof[pid_indices[i]] = model.predict(X_va)
+\end{lstlisting}
+This is superior to global LOOCV because each participant has a distinct shooting style. A model trained on PID 3's 68 shots captures PID 3's biomechanics better than a global model trained on all 344 shots from 5 different shooters.
+
+\subsection{Shrinkage / Anti-Shrinkage}
+\textbf{Shrinkage} blends predictions toward PID mean (reduces variance, increases bias):
+\begin{equation}
+\hat{y}_{\text{shrunk}} = (1 - \alpha) \hat{y} + \alpha \bar{y}_{\text{PID}}, \quad \alpha \in [0, 1]
+\end{equation}
+\textbf{Anti-shrinkage} pushes predictions away from PID mean (increases variance, reduces bias for under-spread predictions):
+\begin{equation}
+\hat{y}_{\text{anti}} = \bar{y}_{\text{PID}} + f (\hat{y} - \bar{y}_{\text{PID}}), \quad f > 1
+\end{equation}
+Both are equivalent: $\alpha < 0$ in the shrinkage formulation gives anti-shrinkage.
+
+\subsection{Prediction Calibration}
+\begin{equation}
+\hat{y}_{\text{cal}} = \bar{y}_{\text{PID}} + \frac{\sigma_{\text{true}}}{\sigma_{\text{pred}}} (\hat{y} - \bar{y}_{\text{PID}})
+\end{equation}
+Stretches or compresses predictions to match the true within-PID standard deviation. Used in v17.
+
+\subsection{Per-PID Feature Selection}
+For each PID $\times$ LOO fold: (1) Compute $|r|$ (Pearson correlation) between each feature and target on the training fold only. (2) Select top-$N$ features (typically $N \in \{100, 150\}$). (3) Train XGBoost on selected features only. This prevents noise features from diluting signal, especially for small per-PID training sets ($\sim$68 samples).
+
+\subsection{Multi-Seed Averaging}
+Train the same model with different random seeds and average predictions:
+\begin{equation}
+\hat{y}_{\text{final}} = \frac{1}{S}\sum_{s=1}^{S} \hat{y}^{(s)}, \quad S \in \{5, 10\}
+\end{equation}
+Common seeds used: $\{42, 7, 2025, 123, 999, 314, 2718, 1618, 8675, 309\}$.
+
+\subsection{Per-Target Cherry-Picking}
+Run multiple configurations, find the best (config, shrinkage $\alpha$) per target, and assemble a submission that uses a different model for angle, depth, and left/right. This exploits the fact that different features are relevant for different targets.
+
+
+% ==================================================================
+\section{Feature Engineering Details}
+\label{sec:feature_details}
+% ==================================================================
+
+\subsection{Release Frame Detection}
+Used across all pipelines. Combines wrist speed peak and wrist height peak:
+\begin{lstlisting}
+wrist_speed = |diff(right_wrist_xyz)|  # 3D speed
+search_window = [30%, 85%] of trajectory
+rf_speed = argmax(wrist_speed[search_window])
+rf_height = argmax(wrist_y[search_window])
+rf = 0.6 * rf_speed + 0.4 * rf_height
+\end{lstlisting}
+
+\subsection{FDA Spline Features ($\sim$47)}
+Uses \texttt{scipy.interpolate.UnivariateSpline} with smoothing factor 0.5:
+\begin{itemize}[nosep]
+  \item Fit cubic spline to each joint's XYZ trajectory
+  \item Extract smooth 1st and 2nd derivatives at release frame
+  \item Provides noise-free velocity/acceleration estimates
+  \item Computed for: right\_wrist, right\_elbow, right\_shoulder, left\_wrist, neck, mid\_hip
+\end{itemize}
+
+\subsection{MiniRocket Features (100)}
+From \texttt{sktime.transformations.panel.rocket.MiniRocket}:
+\begin{itemize}[nosep]
+  \item 10,000 random convolutional kernels on 12-joint 3D trajectories (36 channels)
+  \item Kernels capture temporal patterns (dilations, biases, padding) that handcrafted features miss
+  \item PCA from 9,996 $\rightarrow$ 100 components, retaining $\sim$85\% variance
+\end{itemize}
+
+\subsection{DTW Consistency Features ($\sim$17)}
+Per-PID Dynamic Time Warping deviation:
+\begin{itemize}[nosep]
+  \item For each PID, compute mean trajectory template
+  \item DTW distance from each shot to its PID template
+  \item Computed for 4 key joints: right\_wrist, right\_elbow, right\_shoulder, right\_knee
+  \item Higher DTW = less consistent shot form
+\end{itemize}
+
+\subsection{Temporal Post-Release Features ($\sim$22)}
+\begin{itemize}[nosep]
+  \item \textbf{Gooseneck hold}: Wrist remains in follow-through position (lower wrist speed in 15 frames post-release = better form)
+  \item \textbf{Head tracking}: Head movement correlation with wrist post-release
+  \item \textbf{Hip shift}: CoM lateral/forward movement post-release (stability indicator)
+\end{itemize}
+
+\subsection{Manifold Features ($\sim$60)}
+Nonlinear trajectory projections:
+\begin{itemize}[nosep]
+  \item Subsample every 4th frame, flatten to 1D, StandardScaler
+  \item PCA(10, 20): linear baseline
+  \item UMAP(5, 10, 15): \texttt{n\_neighbors=15, min\_dist=0.1}
+  \item Isomap(10): \texttt{n\_neighbors=10}
+\end{itemize}
+
+
+% ==================================================================
+\section{Lessons Learned}
+\label{sec:lessons}
+% ==================================================================
+
+\begin{enumerate}
+  \item \textbf{Per-PID modeling is essential.} The 5 participants have fundamentally different shooting mechanics. A single global model cannot capture these differences; per-PID models with per-PID regularization consistently outperform. v24b demonstrated this dramatically: global LOOCV = 0.009006, per-PID LOOCV = 0.008031, Kaggle LB = \textbf{0.007828}.
+
+  \item \textbf{Post-processing $>$ more features.} v13 with 500 features + per-PID + shrinkage (0.008043) beats v19 with 700+ features without those techniques (0.008068). v24b with 10,122 features but no per-PID/shrinkage scores only 0.009006. However, \textit{features + post-processing together} achieved the best result: v24b per-PID (0.007828).
+
+  \item \textbf{PID 5 dominates error.} PID 5 contributes $\sim$5$\times$ more error than PID 3. Heavy regularization for PID 5 is critical (\texttt{reg\_alpha=3.0, reg\_lambda=15.0}).
+
+  \item \textbf{MotionBERT embeddings help, but PCA is needed.} Raw 8,704 features are too many for 345 samples. PCA(150) is optimal for per-PID models (PCA(100) was optimal for global). In per-PID mode, embeddings add $\sim$0.0002 over HC-only (0.008272 → 0.008031).
+
+  \item \textbf{Anti-shrinkage can help.} For depth and left/right targets, negative shrinkage $\alpha$ (pushing predictions AWAY from PID mean) improved accuracy, indicating models under-spread predictions for these targets.
+
+  \item \textbf{LOOCV $\neq$ Kaggle score, but they correlate.} v24b per-PID: LOOCV = 0.008031, Kaggle = 0.007828. The improvement from 0.008043 → 0.007828 on Kaggle ($2.7\%$) matched the LOOCV improvement direction.
+
+  \item \textbf{Feature selection is marginal.} Per-PID top-100 feature selection (v14/v17) didn't consistently beat using all features with proper regularization. XGBoost's built-in \texttt{colsample\_bytree} handles dimensionality reasonably well.
+
+  \item \textbf{Deep learning overfits.} CNN (v7) and stacking (v6) both failed due to the tiny dataset. Even MotionBERT is only useful as a frozen feature extractor, not end-to-end fine-tuned.
+
+  \item \textbf{Submission column names matter.} The correct format is \texttt{scaled\_angle}, \texttt{scaled\_depth}, \texttt{scaled\_left\_right}. v16's unscaled submission scored 712.605.
+
+  \item \textbf{Disjoint body parts add noise, not signal.} v27 tested 113 handcrafted features from 48 body parts MotionBERT ignores (eyes, ears, 40 finger joints, 4 toes). \textbf{Result}: best v27 LOOCV = 0.009043, vs v24b per-PID = 0.008031. Feature importance showed top-15 features were ALL raw embedding dimensions — no disjoint feature appeared. The 48 unused joints carry less shot-outcome signal than the 15 core joints.
+
+  \item \textbf{The ceiling is closer now.} With v24b per-PID at 0.007828, the gap to the competition leader (0.006774) has narrowed from 0.001269 to 0.001054 — a $17\%$ reduction.
+\end{enumerate}
+
+
+% ==================================================================
+\section{Recommended Next Steps}
+\label{sec:next}
+% ==================================================================
+
+\begin{enumerate}
+  \item \sout{\textbf{Per-PID models on v24b features}}: \textcolor{bestgreen}{\textbf{DONE}} — scored \textbf{0.007828} (new \#1). HC\_raw + Emb\_PCA(150) with per-PID XGBoost.
+  \item \sout{\textbf{Shrinkage sweep on per-PID predictions}}: \textcolor{bestgreen}{\textbf{DONE}} — per-target $\alpha$ optimization. Anti-shrinkage ($\alpha < 0$) beneficial for depth/L-R.
+  \item \sout{\textbf{Per-target cherry-pick}}: \textcolor{bestgreen}{\textbf{DONE}} — scored \textbf{0.007900} (new \#2). angle=everything\_top100, depth=HC+Emb150, lr=v6\_only.
+  \item \sout{\textbf{Add v16 disjoint features (v27)}}: \textcolor{warnred}{\textbf{DONE — no improvement}}. 113 features from 48 body parts added noise. Best v27 LOOCV = 0.009043, vs v24b = 0.008031. Embeddings dominate feature importance.
+  \item \textbf{LoRA fine-tuning}: Fine-tune MotionBERT attention layers via LoRA adapters to produce task-specific embeddings (v25 notebook ready).
+  \item \textbf{Ensemble diversity}: Blend v24b per-PID + v27 disjoint features + LoRA-fine-tuned predictions.
+  \item \textbf{Multi-Transmotion (v26)}: Explore CoRL 2024 transformer architecture with all 69 body parts. Notebook ready at \texttt{v26\_multitransmotion.ipynb}.
+\end{enumerate}
+
+
+% ==================================================================
+\section{File Reference}
+\label{sec:files}
+% ==================================================================
+
+\begin{longtable}{ll}
+\caption{Key files in the repository.}\\
+\toprule
+\textbf{File} & \textbf{Description} \\
+\midrule
+\endfirsthead
+\midrule
+\endhead
+\bottomrule
+\endfoot
+
+\texttt{pipelines/07\_v6\_stacking\_pipeline.py} & Core feature extraction (17 modules) \\
+\texttt{pipelines/15\_v13\_biomechanics.py} & Per-PID XGB + biomechanics features \\
+\texttt{pipelines/16\_v14\_advanced.py} & Per-PID feature selection + shrinkage \\
+\texttt{pipelines/18\_v16\_deep\_features.py} & Head/gaze + finger + foot features \\
+\texttt{pipelines/19\_v17\_gap\_closing.py} & PID 5 tuning + calibration \\
+\texttt{pipelines/23\_v20\_anti\_shrink.py} & Anti-shrinkage + cherry-picking \\
+\texttt{pipelines/29\_v24b\_motionbert\_biomech.py} & MotionBERT + H36M biomechanical \\
+\texttt{notebooks/generate\_v24b\_full.py} & Kitchen sink notebook generator \\
+\texttt{notebooks/v24b\_motionbert\_full\_complete.ipynb} & Completed v24b notebook (0.007828 LB) \\
+\texttt{notebooks/generate\_v25\_lora.py} & LoRA fine-tuning notebook generator \\
+\texttt{notebooks/v24b\_addon\_cells.py} & Add-on cells for per-PID + shrinkage \\
+\texttt{notebooks/generate\_v27\_disjoint.py} & Disjoint features (v16+v15) notebook gen. \\
+\texttt{notebooks/generate\_v26\_multitransmotion.py} & Multi-Transmotion notebook gen. \\
+\texttt{docs/feature\_engineering\_report.tex} & Literature-backed feature rationale \\
+\texttt{docs/first\_principles\_blueprint.tex} & Competition strategy blueprint \\
+\end{longtable}
+
+
+\end{document}

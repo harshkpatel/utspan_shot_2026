@@ -1,0 +1,587 @@
+% ─────────────────────────────────────────────────────────────────────────────
+%  SPLxUTSPAN 2026 Data Challenge — Competition Analysis & Strategy
+%  Compiled with:  pdflatex → bibtex → pdflatex → pdflatex
+% ─────────────────────────────────────────────────────────────────────────────
+\documentclass[11pt, letterpaper]{article}
+
+% ── Geometry & Layout ───────────────────────────────────────────────────────
+\usepackage[margin=1in]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+
+% ── Fonts & Encoding ───────────────────────────────────────────────────────
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% ── Maths ──────────────────────────────────────────────────────────────────
+\usepackage{amsmath, amssymb}
+
+% ── Tables ─────────────────────────────────────────────────────────────────
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+
+% ── Graphics & Colours ─────────────────────────────────────────────────────
+\usepackage{graphicx}
+\usepackage[dvipsnames, table]{xcolor}
+\definecolor{AccentBlue}{HTML}{2563EB}
+\definecolor{WarnRed}{HTML}{DC2626}
+\definecolor{GoodGreen}{HTML}{16A34A}
+\definecolor{NoteGray}{HTML}{6B7280}
+\definecolor{SectionBlue}{HTML}{1E3A5F}
+\definecolor{BoxBg}{HTML}{F0F4FA}
+
+% ── Boxes & Callouts ──────────────────────────────────────────────────────
+\usepackage[most]{tcolorbox}
+
+\newtcolorbox{importantbox}{
+  colback=WarnRed!5, colframe=WarnRed!70!black,
+  fonttitle=\bfseries, title=Important,
+  arc=2pt, boxrule=0.8pt, left=6pt, right=6pt, top=4pt, bottom=4pt
+}
+
+\newtcolorbox{cautionbox}{
+  colback=orange!5, colframe=orange!70!black,
+  fonttitle=\bfseries, title=Caution,
+  arc=2pt, boxrule=0.8pt, left=6pt, right=6pt, top=4pt, bottom=4pt
+}
+
+\newtcolorbox{notebox}{
+  colback=AccentBlue!5, colframe=AccentBlue!60!black,
+  fonttitle=\bfseries, title=Note,
+  arc=2pt, boxrule=0.8pt, left=6pt, right=6pt, top=4pt, bottom=4pt
+}
+
+\newtcolorbox{tipbox}{
+  colback=GoodGreen!5, colframe=GoodGreen!60!black,
+  fonttitle=\bfseries, title=Tip,
+  arc=2pt, boxrule=0.8pt, left=6pt, right=6pt, top=4pt, bottom=4pt
+}
+
+% ── Hyperlinks ─────────────────────────────────────────────────────────────
+\usepackage[
+  colorlinks=true,
+  linkcolor=SectionBlue,
+  citecolor=AccentBlue,
+  urlcolor=AccentBlue
+]{hyperref}
+
+% ── Headers & Section Styling ──────────────────────────────────────────────
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{NoteGray}{SPLxUTSPAN 2026 — Competition Analysis}}
+\fancyhead[R]{\small\textcolor{NoteGray}{\thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\usepackage{titlesec}
+\titleformat{\section}
+  {\Large\bfseries\color{SectionBlue}}
+  {\thesection}{1em}{}[\vspace{-4pt}\textcolor{AccentBlue}{\rule{\textwidth}{0.6pt}}]
+\titleformat{\subsection}
+  {\large\bfseries\color{SectionBlue!80}}
+  {\thesubsection}{0.8em}{}
+\titleformat{\subsubsection}
+  {\normalsize\bfseries\color{SectionBlue!60}}
+  {\thesubsubsection}{0.6em}{}
+
+% ── Lists ──────────────────────────────────────────────────────────────────
+\usepackage{enumitem}
+\setlist[itemize]{leftmargin=*, itemsep=2pt, parsep=0pt}
+\setlist[enumerate]{leftmargin=*, itemsep=2pt, parsep=0pt}
+
+% ── Bibliography ───────────────────────────────────────────────────────────
+\usepackage[numbers, sort&compress]{natbib}
+\bibliographystyle{plainnat}
+
+% ── Custom Commands ────────────────────────────────────────────────────────
+\newcommand{\mse}{\mathrm{MSE}}
+\newcommand{\rmse}{\mathrm{RMSE}}
+\newcommand{\feat}[1]{\texttt{#1}}
+\newcommand{\target}[1]{\textbf{\textcolor{AccentBlue}{#1}}}
+
+% ════════════════════════════════════════════════════════════════════════════
+%                              DOCUMENT
+% ════════════════════════════════════════════════════════════════════════════
+\begin{document}
+
+% ── Title Page ─────────────────────────────────────────────────────────────
+\begin{titlepage}
+  \centering
+  \vspace*{2cm}
+
+  {\Huge\bfseries\color{SectionBlue}
+    SPLxUTSPAN 2026 Data Challenge\\[8pt]
+    Competition Analysis \& Strategy}
+
+  \vspace{1.5cm}
+
+  {\Large\color{NoteGray}
+    Predicting Free Throw Outcomes from\\
+    3D Markerless Motion Capture}
+
+  \vspace{2cm}
+
+  \begin{tcolorbox}[
+    colback=BoxBg, colframe=AccentBlue!50!black,
+    width=0.65\textwidth, arc=4pt, boxrule=0.6pt,
+    halign=center
+  ]
+    \textbf{Competition Link}\\[4pt]
+    \href{https://kaggle.com/competitions/spl-utspan-data-challenge-2026}
+         {\texttt{kaggle.com/competitions/spl-utspan-data-challenge-2026}}\\[10pt]
+    \textbf{Deadline:} February 21, 2026\\[4pt]
+    \textbf{Last Updated:} February 10, 2026
+  \end{tcolorbox}
+
+  \vfill
+  {\large\color{NoteGray} Internal Strategy Document}
+  \vspace{1cm}
+\end{titlepage}
+
+% ── Table of Contents ──────────────────────────────────────────────────────
+\tableofcontents
+\newpage
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Competition Overview}
+% ═══════════════════════════════════════════════════════════════════════════
+
+The SPLxUTSPAN 2026 Data Challenge tasks participants with predicting the
+outcome of basketball free throws from 3D markerless motion-capture data.
+Each shot is represented by the trajectories of 71~body keypoints sampled at
+60\,FPS over approximately 240~frames. Three continuous targets are
+predicted: the release \target{Angle}, shot \target{Depth}, and
+\target{Left/Right} offset.
+
+Table~\ref{tab:overview} summarises the key competition parameters.
+
+\begin{table}[ht]
+  \centering
+  \caption{Competition specification at a glance.}
+  \label{tab:overview}
+  \begin{tabularx}{\textwidth}{@{} l X @{}}
+    \toprule
+    \textbf{Parameter} & \textbf{Detail} \\
+    \midrule
+    Task              & Predict free throw outcomes (Angle, Depth, Left/Right)
+                        from 3D markerless motion capture \\
+    Data              & 71 body keypoints $\times$ $\sim$240 frames at 60\,FPS per shot \\
+    Metric            & Mean Squared Error (MSE) on MinMax-scaled $[0,1]$ targets \\
+    Scoring           & \textbf{60\%} Quantitative (Leaderboard MSE) + \textbf{40\%}
+                        Qualitative (Methodology write-up) \\
+    Training set      & 345 shots from 5 participants (PID~1--5) \\
+    Test set          & 113 shots from the \textbf{same} 5 participants \\
+    Rim centre        & $[5.25,\;-25,\;10]$~ft \\
+    Coordinate origin & $[0,\;0,\;0]$ = top-left of court \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Target Scaling}
+
+All three target variables are scaled to $[0,1]$ using MinMax normalisation
+before MSE is computed. The original ranges are documented in
+Table~\ref{tab:scaling}.
+
+\begin{table}[ht]
+  \centering
+  \caption{MinMax scaling parameters for each target variable.}
+  \label{tab:scaling}
+  \begin{tabular}{@{} l r r r @{}}
+    \toprule
+    \textbf{Target} & \textbf{Min} & \textbf{Max} & \textbf{Range} \\
+    \midrule
+    Angle            & $30^{\circ}$  & $60^{\circ}$  & $30^{\circ}$ \\
+    Depth            & $-12$\,in     & $30$\,in      & $42$\,in \\
+    Left/Right       & $-16$\,in     & $16$\,in      & $32$\,in \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Current Leaderboard}
+\label{sec:leaderboard}
+% ═══════════════════════════════════════════════════════════════════════════
+
+As of February~10, 2026 the competition has attracted \textbf{32~teams}
+and \textbf{812~total submissions}. Table~\ref{tab:leaderboard} presents
+the top~15 entries.
+
+\begin{table}[ht]
+  \centering
+  \caption{Top 15 leaderboard standings (February 10, 2026).}
+  \label{tab:leaderboard}
+  \begin{tabular}{@{} c l r r @{}}
+    \toprule
+    \textbf{Rank} & \textbf{Team} & \textbf{MSE} & \textbf{Entries} \\
+    \midrule
+    \rowcolor{GoodGreen!8}
+    1  & Tavi3340                   & \textbf{0.006619} & 40  \\
+    \rowcolor{GoodGreen!5}
+    2  & Elliot Sones               & 0.006698          & 51  \\
+    \rowcolor{GoodGreen!5}
+    3  & Amin Nabavi                & 0.006969          & 109 \\
+    \midrule
+    4  & Metric Mustangs            & 0.007535          & 172 \\
+    5  & Obaida Al-Naib             & 0.007633          & 66  \\
+    6  & Cameron Hiller             & 0.007705          & 45  \\
+    7  & {[Deleted]}                & 0.008305          & 32  \\
+    8  & Shrav Agnihotri            & 0.008334          & 32  \\
+    9  & Adri\'{a}n Pradilla P\'{o}rtoles & 0.008626   & 50  \\
+    10 & Aidan Furlong              & 0.009020          & 14  \\
+    11 & Abed Abu Hijleh            & 0.009071          & 20  \\
+    12 & Aryan Kumar                & 0.009079          & 5   \\
+    13 & shunnchenn                 & 0.009191          & 10  \\
+    14 & Sahar Sattari              & 0.009399          & 30  \\
+    15 & Peiyuan Shen               & 0.009454          & 13  \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{importantbox}
+  The top~3 teams are all below $\mse = 0.007$. A clear discontinuity
+  separates them from the remaining field, suggesting fundamentally
+  different modelling approaches.
+\end{importantbox}
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Where We Stand}
+\label{sec:current}
+% ═══════════════════════════════════════════════════════════════════════════
+
+\subsection{Current Models (v2 — SHAP-Selected Features + Regularisation)}
+
+Table~\ref{tab:v2perf} summarises our v2 pipeline, which uses SHAP-based
+feature selection and tuned regularisation.
+
+\begin{table}[ht]
+  \centering
+  \caption{v2 model performance by target variable.}
+  \label{tab:v2perf}
+  \begin{tabular}{@{} l l r r r @{}}
+    \toprule
+    \textbf{Target} & \textbf{Best Model} & \textbf{Val RMSE}
+      & \textbf{CV RMSE (5-fold)} & \textbf{Scaled MSE} \\
+    \midrule
+    Angle      & XGBoost v2 & 2.11 & $2.50 \pm 0.31$ & 0.0069 \\
+    Depth      & Ridge v2   & 4.85 & $4.39 \pm 0.45$ & 0.0109 \\
+    Left/Right & XGBoost v2 & 3.11 & $3.18 \pm 0.24$ & 0.0099 \\
+    \midrule
+    \textbf{Average} & & & & \textbf{$\approx$ 0.0092} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\noindent
+\textbf{Estimated leaderboard position: $\sim$13th place.}
+
+\subsection{Gap to 1st Place}
+
+To beat Tavi3340 ($\mse = 0.006619$), assuming an equal error budget
+across the three targets, we would need the per-target improvements
+shown in Table~\ref{tab:gap}.
+
+\begin{table}[ht]
+  \centering
+  \caption{Required per-target RMSE reduction to match 1st place.}
+  \label{tab:gap}
+  \begin{tabular}{@{} l r r r @{}}
+    \toprule
+    \textbf{Target} & \textbf{Current RMSE} & \textbf{Needed RMSE}
+      & \textbf{Reduction} \\
+    \midrule
+    Angle      & 2.50 & $< 2.00$ & $-20\%$ \\
+    Depth      & 4.39 & $< 2.80$ & \textcolor{WarnRed}{\textbf{$-36\%$}} \\
+    Left/Right & 3.18 & $< 2.13$ & \textcolor{WarnRed}{\textbf{$-33\%$}} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{cautionbox}
+  The \target{Depth} target alone has a scaled MSE of 0.0109~--- exceeding
+  the \emph{entire} winning average MSE of 0.0066. Fixing Depth prediction
+  is \textbf{non-negotiable} to be competitive.
+\end{cautionbox}
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Data Composition Deep Dive}
+\label{sec:data}
+% ═══════════════════════════════════════════════════════════════════════════
+
+\subsection{Participant Distribution}
+
+The 458 total shots are split across five participants as shown in
+Table~\ref{tab:participants}.
+
+\begin{table}[ht]
+  \centering
+  \caption{Shot distribution by participant across train and test sets.}
+  \label{tab:participants}
+  \begin{tabular}{@{} c r r r @{}}
+    \toprule
+    \textbf{PID} & \textbf{Train} & \textbf{Test} & \textbf{Total} \\
+    \midrule
+    1 & 70 & 23 & 93 \\
+    2 & 66 & 22 & 88 \\
+    3 & 68 & 22 & 90 \\
+    4 & 67 & 22 & 89 \\
+    5 & 74 & 24 & 98 \\
+    \midrule
+    \textbf{Total} & \textbf{345} & \textbf{113} & \textbf{458} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{notebox}
+  \textbf{All five participants appear in both train and test.}
+  Per-participant models are therefore safe, likely expected by
+  the organisers, and represent the single highest-priority improvement
+  opportunity.
+\end{notebox}
+
+\subsection{Why Participant-Specific Models Are Critical}
+
+Exploratory analysis reveals substantial inter-participant variation in
+shooting mechanics. For example, Participant~4 averages a $52^{\circ}$
+release angle versus Participant~5's $40^{\circ}$~--- a $12^{\circ}$
+difference. A single global model wastes capacity learning
+\emph{who is shooting} rather than \emph{what makes each person's shot
+deviate from their own baseline}. With 66--74 training shots per
+participant and approximately 40~selected features, the
+feature-to-sample ratio remains reasonable for per-participant modelling.
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Feature Engineering Research}
+\label{sec:features}
+% ═══════════════════════════════════════════════════════════════════════════
+
+\subsection{Biomechanics Literature}
+
+Research on 3D motion-capture basketball shooting identifies several
+families of predictive features~\cite{Okubo2020FreeThrowKinematics,
+Ammar2016FreeThrow, Cabarkapa2022MarkerlessFreeThrow,
+Button2003CoordinationVariability}.
+
+\subsubsection{Release Mechanics (All Targets)}
+
+\begin{itemize}
+  \item \textbf{Release height:} Maximum $Y$-position of the shooting
+        wrist. Proficient shooters exhibit higher, more consistent release
+        points~\cite{Verhoeven2020Proficiency}.
+  \item \textbf{Release angle:} Angle of wrist velocity vector relative
+        to horizontal at the release frame; $52^{\circ}$ from horizontal
+        is the oft-cited optimum~\cite{Tran2020FreeThrowML}.
+  \item \textbf{Release speed proxy:} Magnitude of wrist velocity at
+        release (wrist speed correlates with ball speed).
+  \item \textbf{Forearm angle at release:} A forearm parallel to vertical
+        is a key discriminator between makes and misses in proficient
+        shooters~\cite{Cabarkapa2022MarkerlessFreeThrow}.
+\end{itemize}
+
+\subsubsection{Proximal-to-Distal Kinematic Chain (Key for Depth)}
+
+The free throw is a coordinated sequence---\emph{legs $\to$ trunk $\to$
+shoulder $\to$ elbow $\to$ wrist $\to$ fingers}---and the timing of this
+chain directly governs shot
+depth~\cite{Okazaki2015KineticChain, Serrien2019CoordinationVariability}.
+
+\begin{itemize}
+  \item \textbf{Knee--elbow timing lag:} Frames between peak knee
+        extension velocity and peak elbow extension velocity.
+  \item \textbf{Hip--shoulder timing lag:} Frames between peak hip
+        extension and peak shoulder flexion.
+  \item \textbf{Wrist lag:} Time from full elbow extension to peak wrist
+        flick velocity.
+\end{itemize}
+
+\subsubsection{Stability Features (Key for Left/Right)}
+
+\begin{itemize}
+  \item \textbf{Head movement variance:} Total displacement of nose/head
+        keypoints during the shot.
+  \item \textbf{Shoulder symmetry:} Left/Right shoulder height ratio
+        over time.
+  \item \textbf{Hip lateral sway:} $Z$-axis (lateral) variance of
+        mid-hip during shooting~\cite{Verhoeven2020Proficiency}.
+  \item \textbf{Foot placement consistency:} $Z$-distance between left
+        and right ankle at set-up.
+\end{itemize}
+
+\subsubsection{Body Posture at Key Frames}
+
+\begin{itemize}
+  \item \textbf{Trunk lean at release:} Forward angle of the trunk using
+        the shoulder--hip vector.
+  \item \textbf{Centre of mass height at release:} Average $Y$ of hip
+        keypoints~\cite{DeLeva1996SegmentParameters, Winter2009Biomechanics}.
+  \item \textbf{Stance width:} Distance between ankles at the start
+        of the motion.
+  \item \textbf{Knee bend angle at deepest point:} Minimum angle
+        of the hip--knee--ankle chain.
+\end{itemize}
+
+
+\subsection{Physics-Augmented Features}
+\label{sec:physics}
+
+The known rim centre at $[5.25, -25, 10]$~ft enables several
+geometry-derived features:
+
+\begin{itemize}
+  \item \textbf{Distance to rim:} Euclidean distance from the wrist to
+        the rim centre at each frame.
+  \item \textbf{Aiming angle:} 3D angle from the wrist to the rim centre
+        at release.
+  \item \textbf{Lateral offset at release:} $Z$-component of
+        $(\vec{x}_{\text{wrist}} - \vec{x}_{\text{rim}})$~---
+        a direct predictor of \target{Left/Right}.
+  \item \textbf{Height deficit at release:} $Y$-component of
+        $(\vec{x}_{\text{wrist}} - \vec{x}_{\text{rim}})$.
+  \item \textbf{Shooting plane alignment:} Degree to which the
+        wrist--elbow--shoulder plane aligns with the wrist-to-rim vector.
+\end{itemize}
+
+
+\subsection{Time-Series Features}
+\label{sec:timeseries}
+
+The current pipeline aggregates with simple statistics (mean, standard
+deviation, max, min). The following families of temporal features
+warrant exploration:
+
+\begin{enumerate}
+  \item \textbf{Derivative features:} Velocity
+        ($\Delta\text{position}/\Delta\text{frame}$) and acceleration
+        ($\Delta\text{velocity}/\Delta\text{frame}$) for key joints.
+  \item \textbf{Phase-specific statistics:} Separate features for the
+        setup, cocking, release, and follow-through phases.
+  \item \textbf{Frequency-domain features:} FFT or DCT coefficients of
+        wrist trajectory, capturing smoothness and
+        jitter~\cite{Ahmed1974DCT, Flash1985Jerk,
+        Balasubramanian2012Smoothness}.
+  \item \textbf{Trajectory curvature:} Arc of the wrist path in 3D
+        space via cubic-spline fitting.
+  \item \textbf{Dynamic Time Warping distance:} Distance between each
+        participant's shot and their ``average'' shot, measuring
+        consistency~\cite{Sakoe1978DTW, Park2016ArcheryDTW}.
+\end{enumerate}
+
+
+\subsection{Kaggle Competition Best Practices}
+\label{sec:kaggle}
+
+Winning Kaggle solutions in comparable motion-capture domains typically
+employ:
+
+\begin{itemize}
+  \item \textbf{Sequential models:} LSTM/RNN on raw keypoint sequences
+        to capture temporal patterns that hand-crafted feature engineering
+        may miss.
+  \item \textbf{Multi-target learning:} Using the angle prediction as an
+        input feature for depth/left-right models.
+  \item \textbf{Window-based features:} Rolling statistics over 5-, 10-,
+        and 20-frame windows rather than full-shot aggregations.
+  \item \textbf{Graph representations:} Treating the skeleton as a graph
+        and using GNN/GCN for spatial feature
+        extraction~\cite{Cao2017OpenPose}.
+  \item \textbf{Stacking ensembles:} A first layer of diverse models
+        (Ridge, XGBoost~\cite{Chen2016XGBoost},
+        LightGBM~\cite{Ke2017LightGBM}, and a simple neural network)
+        with a second-layer meta-learner.
+\end{itemize}
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Recommended v3 Architecture}
+\label{sec:v3}
+% ═══════════════════════════════════════════════════════════════════════════
+
+The following priorities are ordered by expected impact on leaderboard
+MSE:
+
+\subsection{Priority 1: Per-Participant Models}
+
+Train $5 \times 3 = 15$ separate XGBoost regressors (one per
+participant $\times$ target). Use participant-level Leave-One-Participant-Out
+(LOPO) cross-validation during development.
+
+\subsection{Priority 2: Enhanced Feature Engineering}
+
+\begin{enumerate}
+  \item \textbf{Better release frame detection} --- identify the release
+        frame via peak wrist velocity rather than peak wrist height.
+  \item \textbf{Kinematic chain timing} --- capture knee $\to$ elbow
+        $\to$ wrist sequence delays.
+  \item \textbf{Physics features} --- leverage distance and angle to
+        rim centre $[5.25, -25, 10]$ (Section~\ref{sec:physics}).
+  \item \textbf{Stability features} --- head variance, shoulder symmetry,
+        hip sway.
+  \item \textbf{Phase-specific features} --- partition each shot into
+        cocking, release, and follow-through phases with separate summary
+        statistics.
+\end{enumerate}
+
+\subsection{Priority 3: Per-Target Feature Selection}
+
+Run independent SHAP~\cite{Lundberg2017SHAP} analyses for each target.
+\target{Depth} likely requires a different feature set than
+\target{Angle}.
+
+\subsection{Priority 4: Optuna Hyperparameter Tuning}
+
+Conduct a systematic search with a 5-fold CV objective for each
+participant $\times$ target model.
+
+\subsection{Priority 5: Ensemble}
+
+Stack XGBoost + LightGBM + Ridge predictions into a second-stage
+meta-learner.
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Qualitative Score Strategy}
+\label{sec:qualitative}
+% ═══════════════════════════════════════════════════════════════════════════
+
+Since 40\% of the final score derives from the methodology write-up
+(maximum 1000~words), the following elements must be addressed:
+
+\begin{enumerate}
+  \item \textbf{Biomechanical justification} --- explain \emph{why}
+        each feature matters physically, grounded in the literature
+        reviewed in Section~\ref{sec:features}.
+  \item \textbf{Participant-specific analysis} --- demonstrate shooting
+        style differences with figures.
+  \item \textbf{SHAP analysis} --- provide feature importance
+        breakdowns per participant $\times$ target.
+  \item \textbf{Error analysis} --- identify which shots are hardest to
+        predict and hypothesise why.
+  \item \textbf{Public GitHub repository} --- deliver clean, well-documented
+        code.
+\end{enumerate}
+
+\begin{tipbox}
+  Even if the leaderboard ranking is not first, a strong methodology
+  write-up can compensate for approximately 40\% of the performance gap
+  in the final standing.
+\end{tipbox}
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+%  References
+% ═══════════════════════════════════════════════════════════════════════════
+\newpage
+\bibliography{references}
+
+\end{document}

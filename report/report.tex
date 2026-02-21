@@ -1,0 +1,810 @@
+\documentclass[11pt, a4paper]{article}
+
+% ─────────────────────────────────────────────────────────────────
+%  PACKAGES
+% ─────────────────────────────────────────────────────────────────
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{longtable}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tocloft}
+\usepackage{pdflscape}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!70!black,
+    citecolor=green!50!black,
+    urlcolor=blue!60!black,
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small SPL $\times$ UTSPAN 2026 --- R\&D Report}
+\fancyhead[R]{\small \thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\titleformat{\section}{\Large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{1em}{}
+
+% ─────────────────────────────────────────────────────────────────
+%  DOCUMENT
+% ─────────────────────────────────────────────────────────────────
+\begin{document}
+
+% ─── TITLE PAGE ─────────────────────────────────────────────────
+\begin{titlepage}
+\centering
+\vspace*{2cm}
+
+{\Huge\bfseries SPL $\times$ UTSPAN 2026\\[0.3em]
+Data Challenge}\\[1.5cm]
+
+{\LARGE\bfseries Comprehensive R\&D Report:\\[0.3em]
+Predicting Basketball Free Throw Outcomes\\
+from 3D Pose Trajectories}\\[2cm]
+
+{\Large Harshil Patel}\\[0.5cm]
+{\large University of Toronto}\\[2cm]
+
+{\large February 2026}\\[3cm]
+
+\begin{abstract}
+\noindent This report documents the complete research and development process for the SPL $\times$ UTSPAN 2026 Data Challenge, spanning 20 model versions across 6 days of active development. The challenge requires predicting three continuous free-throw outcome variables---release \textit{angle}, \textit{depth}, and \textit{left-right deviation}---from 3D skeletal pose trajectories of five basketball players. Beginning with basic statistical features and XGBoost regression (v3, LB: 0.008181), the pipeline evolved through stacking ensembles, 1D-CNNs, ST-GCN graph neural networks, physics-informed features, biomechanics-driven feature engineering, UMAP manifold learning, CNN autoencoders, and anti-shrinkage strategies. The best public leaderboard score achieved was \textbf{0.008039} (v17 multi-seed ensemble), against a competition leader of 0.006774. A central finding is that Leave-One-Out Cross-Validation (LOO-CV) is a fundamentally unreliable model selection criterion in this low-sample regime, consistently favouring models that overfit. The report concludes with a forensic analysis of prediction distributions, the overfitting--generalization trade-off, and lessons learned for small-sample biomechanics prediction.
+\end{abstract}
+
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ═════════════════════════════════════════════════════════════════
+\section{Problem Description}
+% ═════════════════════════════════════════════════════════════════
+
+The SPL $\times$ UTSPAN 2026 Data Challenge, hosted on Kaggle, tasks participants with predicting three continuous outcome variables for basketball free throws using 3D skeletal pose trajectory data.
+
+\subsection{Target Variables}
+
+Each free-throw attempt is characterised by three outcomes:
+\begin{enumerate}[itemsep=2pt]
+    \item \textbf{Angle} ($30^\circ$--$60^\circ$): The release angle of the ball at the point of release.
+    \item \textbf{Depth} ($-12$ to $30$ units): The depth of the shot relative to the hoop. Negative values indicate the ball fell short.
+    \item \textbf{Left--Right} ($-16$ to $16$ units): The lateral deviation of the shot from the hoop centre.
+\end{enumerate}
+
+\subsection{Evaluation Metric}
+
+The competition uses \textbf{scaled Mean Squared Error (sMSE)}. Each target is normalised to $[0, 1]$ using fixed ranges before computing MSE:
+\begin{equation}
+    \text{sMSE} = \frac{1}{3} \sum_{t \in \{\text{angle, depth, lr}\}} \frac{1}{N} \sum_{i=1}^{N} \left( \frac{y_i^{(t)} - \hat{y}_i^{(t)}}{h_t - l_t} \right)^2
+\end{equation}
+where $(l_t, h_t)$ are the fixed scaling ranges: angle $(30, 60)$, depth $(-12, 30)$, left-right $(-16, 16)$.
+
+\subsection{Data Structure}
+
+The dataset contains a challenging structure:
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Training set}: 345 free-throw attempts across 5 participants ($\sim$69 shots each).
+    \item \textbf{Test set}: 113 free-throw attempts across the same 5 participants ($\sim$22--24 each).
+    \item \textbf{Features}: Each row contains $\sim$240-frame 3D trajectories for 21 skeletal keypoints (63 channels), encoded as JSON strings within CSV cells.
+    \item \textbf{Keypoints}: Include major joints (shoulders, elbows, wrists, hips, knees, ankles) plus extremities (thumbs, pinkies, heels, nose, neck, mid-hip).
+\end{itemize}
+
+The small sample size ($N = 345$) with high-dimensional time-series inputs creates a fundamental tension between model expressiveness and generalisation that dominated the entire R\&D process.
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Feature Engineering}
+% ═════════════════════════════════════════════════════════════════
+
+Across all versions, feature engineering was the primary lever for improvement. The feature set evolved from $\sim$100 simple statistics to 1,056 biomechanics-informed features.
+
+\subsection{Statistical Features (v3--v6)}
+
+The foundation of the feature pipeline consisted of per-channel time-series statistics:
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Moment statistics}: Mean, std, min, max, range, skewness, kurtosis for each of 63 channels ($63 \times 7 = 441$ features).
+    \item \textbf{Percentiles}: 10th, 25th, 50th, 75th, 90th percentiles ($63 \times 5 = 315$).
+    \item \textbf{Total}: $\sim$756 statistical features.
+\end{itemize}
+
+\subsection{Biomechanical Features (v6--v13)}
+
+Rooted in sports biomechanics literature on basketball shooting mechanics:
+
+\subsubsection{Joint Angle Features (27 features)}
+Elbow flexion, shoulder flexion, wrist angles, and knee angles computed from 3D joint positions. These capture the kinematic chain that determines ball trajectory.
+
+\subsubsection{Kinematic Chain Features (70 features)}
+Peak velocities, accelerations, and jerk for wrist, elbow, and shoulder joints. Release timing features: frame of peak wrist velocity, time-to-peak from shot initiation.
+
+\subsubsection{Spatial and Phase Features (18 features)}
+Shot phase segmentation (set, lift, release, follow-through) with per-phase mean positions. Inter-joint distances at release.
+
+\subsubsection{Rim Geometry Features (8 features)}
+Distance and angle from the shooting hand to the estimated rim position. These features encode the spatial relationship between the release point and the target.
+
+\subsubsection{Guide Hand Analysis (8 features)}
+Left-hand trajectory analysis: guide hand--ball separation at release, guide hand stability during release, symmetry between shooting and guide hand elevation.
+
+\subsubsection{Trunk Mechanics (5 features)}
+Forward lean angle, lateral lean, trunk rotation at release. Trunk kinematics influence force generation and shot direction.
+
+\subsubsection{Wrist Snap and Follow-Through (10 features)}
+Wrist angular velocity at release (``snap''), forearm--wrist angle at release, follow-through hold duration, and follow-through wrist height.
+
+\subsubsection{Centre of Mass (6 features)}
+Estimated from weighted average of hip, shoulder, and spine keypoints. Peak vertical velocity, lateral sway, and vertical displacement during the shot.
+
+\subsubsection{Consistency Features (4 features)}
+Per-PID shot-to-shot consistency: standard deviation of release height, wrist speed coefficient of variation, release angle z-score relative to participant mean.
+
+\subsubsection{Feature Count Summary}
+
+\begin{table}[H]
+\centering
+\caption{Feature categories and counts in the final v13+ pipeline.}
+\begin{tabular}{lrl}
+\toprule
+\textbf{Category} & \textbf{Count} & \textbf{Target Affinity} \\
+\midrule
+Statistical (moments + percentiles) & 756 & All \\
+Joint angles & 27 & Angle, Depth \\
+Kinematics (velocity/accel/jerk) & 70 & All \\
+Spatial / phase & 18 & Depth, Left-Right \\
+Rim geometry & 8 & All \\
+Chain timing & 8 & Angle \\
+Phase-specific & 108 & All \\
+Stability & 9 & Depth \\
+Release window & 9 & Angle, Depth \\
+Guide hand & 8 & Left-Right \\
+Trunk lean / rotation & 5 & All \\
+Shot plane alignment & 4 & Left-Right \\
+Wrist snap & 4 & Depth \\
+Follow-through & 6 & Depth \\
+Centre of mass & 6 & Depth \\
+Body alignment & 4 & Left-Right \\
+Consistency (per-PID) & 4 & All \\
+Release consistency & 4 & Depth \\
+\midrule
+\textbf{Total} & \textbf{1,056} & \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Manifold and Latent Features (v19)}
+
+An attempt to learn low-dimensional representations of the raw trajectory space:
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{PCA}: 10 and 20 component projections of flattened trajectory data.
+    \item \textbf{UMAP}: 5, 10, and 15 component manifold embeddings.
+    \item \textbf{Isomap}: 10 component geodesic-distance preserving embedding.
+    \item \textbf{CNN Autoencoder}: A 1D-CNN autoencoder trained unsupervised on all trajectory data (train + test) producing 16-dim and 32-dim bottleneck representations.
+\end{itemize}
+These yielded 118 additional features (70 manifold + 48 autoencoder). Results in Section~\ref{sec:v19}.
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Modelling Approaches}
+% ═════════════════════════════════════════════════════════════════
+
+\subsection{Validation Strategy}
+\label{sec:validation}
+
+All models used \textbf{per-PID Leave-One-Out Cross-Validation (LOO-CV)}: for each of the 5 participants, each shot is held out once while training on the remaining $\sim$69 shots for that participant. This produces 345 out-of-fold predictions. The LOO-CV sMSE is computed identically to the leaderboard metric.
+
+\textbf{Critical finding}: LOO-CV proved to be a systematically unreliable model selection criterion (see Section~\ref{sec:loocv-failure}).
+
+\subsection{XGBoost Regression (Primary Model)}
+
+XGBoost gradient-boosted trees served as the primary model class throughout. Key hyperparameter evolution:
+
+\begin{table}[H]
+\centering
+\caption{XGBoost hyperparameter evolution across versions.}
+\begin{tabular}{lccccccc}
+\toprule
+\textbf{Version} & \texttt{max\_depth} & \texttt{lr} & \texttt{n\_est} & \texttt{min\_cw} & \texttt{reg\_$\alpha$} & \texttt{reg\_$\lambda$} & \texttt{subsample} \\
+\midrule
+v3 (initial) & 3 & 0.05 & 300 & 5 & 1.0 & 5.0 & 0.8 \\
+v13 (conservative) & 3 & 0.02 & 500 & 10 & 1.5 & 5.0 & 0.7 \\
+v20 mild & 4 & 0.03 & 400 & 5 & 0.5 & 2.0 & 0.8 \\
+v20 aggressive & 6 & 0.08 & 200 & 1 & 0.01 & 0.5 & 0.9 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A notable pattern emerged: the most regularised configuration (v13) consistently produced the best leaderboard scores despite inferior LOO-CV performance.
+
+\subsection{Alternative Model Classes Explored}
+
+\subsubsection{1D Convolutional Neural Network (v7, v18)}
+A temporal CNN operating directly on the raw 63-channel trajectory sequences:
+\begin{itemize}[itemsep=2pt]
+    \item 3-layer 1D-CNN with batch normalisation and GELU activations.
+    \item PID embedding (16-dim) concatenated before the fully-connected head.
+    \item Adaptive average pooling to handle variable-length sequences.
+    \item Multi-seed ensemble ($K = 5$ seeds) for variance reduction.
+\end{itemize}
+The CNN alone underperformed XGBoost, but a 70/30 XGBoost--CNN hybrid blend showed modest improvement in some configurations.
+
+\subsubsection{Spatio-Temporal Graph Convolutional Network (v11)}
+An ST-GCN treating the skeleton as a graph:
+\begin{itemize}[itemsep=2pt]
+    \item Skeleton graph with anatomical adjacency (21 nodes, 20 edges).
+    \item Spatial graph convolutions capturing inter-joint relationships.
+    \item Temporal convolutions capturing motion dynamics.
+    \item PID-conditioned via learned embeddings.
+\end{itemize}
+The ST-GCN failed to outperform simpler approaches. Pure ST-GCN predictions blended with v3 XGBoost at 50/50 and 70/30 ratios produced worse results than v3 alone.
+
+\subsubsection{Stacking Ensembles (v6)}
+A two-level stacking architecture:
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Level 1}: XGBoost, Ridge, and LightGBM base learners with stratified 5-fold out-of-fold predictions.
+    \item \textbf{Level 2}: Ridge regression meta-learner combining base predictions.
+    \item Result: LB 0.008930, significantly \textit{worse} than the standalone XGBoost, indicating the additional models introduced noise rather than complementary signal.
+\end{itemize}
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Development Timeline}
+\label{sec:timeline}
+% ═════════════════════════════════════════════════════════════════
+
+This section chronicles each version in chronological order, documenting the motivation, approach, and leaderboard outcome.
+
+\subsection{v3: Baseline XGBoost Pipeline}
+\label{sec:v3}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Establish a competitive baseline with standard tabular ML.
+    \item \textbf{Approach}: $\sim$100 statistical features + XGBoost with moderate regularisation. Per-PID LOO-CV.
+    \item \textbf{Key decisions}: Separate model per target variable. No feature selection.
+    \item \textbf{LB}: 0.008181
+\end{itemize}
+
+\subsection{v3 Variants: Optuna, Blending, PID-5 Fix}
+
+\begin{table}[H]
+\centering
+\caption{v3 variant submissions and their LB scores.}
+\begin{tabular}{llc}
+\toprule
+\textbf{Submission} & \textbf{Description} & \textbf{LB} \\
+\midrule
+\texttt{v3.csv} & Baseline & 0.008181 \\
+\texttt{v3\_optuna.csv} & Optuna hyperparameter tuning & 0.008948 \\
+\texttt{v3\_blend.csv} & Blend of v3 variants & 0.008187 \\
+\texttt{v3\_p5fix.csv} & PID-5 specific noise reduction & 0.008164 \\
+\texttt{v3\_ensemble.csv} & Ensemble of v3 variants & 0.008431 \\
+\texttt{v3\_fixed\_p5fix.csv} & Fixed release frame + PID-5 fix & 0.008278 \\
+\texttt{v3\_fixed\_final.csv} & Fixed release frame detection & 0.008124 \\
+\texttt{v3\_fixed\_multiseed.csv} & Multi-seed average & 0.008200 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Key findings}:
+\begin{itemize}[itemsep=2pt]
+    \item Optuna hyperparameter tuning \textit{worsened} performance (0.008948 vs 0.008181), suggesting that automated HP search overfits the LOO-CV objective.
+    \item Fixing the release frame detection logic improved the score materially (0.008181 $\to$ 0.008124), confirming the importance of accurate phase detection.
+    \item PID-5 (participant with highest variance) required special handling. PID-5's shooting style had $4\times$ higher variance than the most consistent shooter.
+    \item Multi-seed ensembling (averaging predictions from 5 random seeds) did not improve LB despite improving LOO-CV---an early warning of the LOO-CV reliability problem.
+\end{itemize}
+
+\subsection{v4: Release Frame Debugging}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Fix broken \texttt{nanargmax(wy)} release frame detection.
+    \item \textbf{Approach}: Port corrected \texttt{\_release\_frame()} from v3. Handle trailing NaN in follow-through window calculations.
+    \item \textbf{LB}: 0.009523 --- significantly worse. The fix alone was not sufficient; the full v3 feature pipeline was also needed.
+\end{itemize}
+
+\subsection{v6: Stacking Ensemble}
+\label{sec:v6}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Combine diverse model classes (XGBoost, Ridge, LightGBM) via stacking for variance reduction.
+    \item \textbf{Approach}: Two-level stacking with Ridge meta-learner. Expanded feature set to $\sim$756 statistical features plus joint angles and kinematics.
+    \item \textbf{LB}: 0.008930 (base), 0.008861 (with PID-5 fix)
+    \item \textbf{Lesson}: Stacking hurt performance. With only $\sim$70 samples per PID, the additional model diversity introduced more noise than signal. The meta-learner had too few examples to learn meaningful combination weights.
+\end{itemize}
+
+\subsection{v7: 1D-CNN and Hybrid Approaches}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Use deep learning to capture temporal patterns that hand-crafted features might miss.
+    \item \textbf{Approach}: 1D-CNN operating on raw 63-channel trajectories with PID embeddings. Also tested ``smart'' feature selection variants.
+    \item \textbf{LB results}:
+    \begin{itemize}
+        \item \texttt{v7\_smart\_v1}: 0.009043
+        \item \texttt{v7\_target\_v1}: 0.008504
+        \item \texttt{v7\_hybrid\_70xgb\_30cnn}: 0.008392
+    \end{itemize}
+    \item \textbf{Lesson}: The CNN alone was far inferior to tabular XGBoost. The 70/30 hybrid blend with XGBoost salvaged some performance but still worse than v3. Deep learning struggled with only 345 training examples.
+\end{itemize}
+
+\subsection{v8: Reliable Testing Framework}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Establish a robust, reproducible evaluation protocol.
+    \item \textbf{Approach}: Standardised LOO-CV wrapper with consistent feature cleaning, imputation, and metric computation. Served as infrastructure for all subsequent versions.
+    \item \textbf{No submission generated}---this was a framework iteration.
+\end{itemize}
+
+\subsection{v9: LOO-CV Guided Optimisation}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Systematically optimise XGBoost hyperparameters within the reliable LOO-CV framework.
+    \item \textbf{LB}: 0.008180 (best single), 0.008344 (5-seed)
+    \item \textbf{Key finding}: Multi-seed ensembling again failed to improve LB despite better LOO-CV, reinforcing the LOO-CV unreliability pattern.
+\end{itemize}
+
+\subsection{v10: Physics-Informed Features}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Inject physics domain knowledge (projectile motion, energy conservation) into the feature set.
+    \item \textbf{Approach}: Added 72 physics-inspired features including estimated launch velocity, kinetic energy at release, angular momentum, and body-segment energy transfer ratios.
+    \item \textbf{LB}: 0.008201
+    \item \textbf{Lesson}: Physics features did not improve over the statistical baseline. The 3D pose data lacks direct ball-tracking information, so physics-based features were inferred proxies at best.
+\end{itemize}
+
+\subsection{v11: ST-GCN Pipeline}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Leverage the skeletal graph structure with graph neural networks, as done in action recognition research.
+    \item \textbf{Approach}: Spatio-Temporal Graph Convolutional Network with anatomical adjacency, spatial attention, and temporal convolutions.
+    \item \textbf{LB}: Pure ST-GCN blended 50/50 with v3 --- worse than v3 alone.
+    \item \textbf{Lesson}: Graph structure did not add value beyond what tabular features already captured. The adjacency prior was too rigid for the within-person variation we needed to model.
+\end{itemize}
+
+\subsection{v12: EDA-Driven Shrinkage}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Deep EDA revealed high within-PID variance, especially for PID-5. Hypothesis: shrinking predictions toward PID means would reduce noisy predictions.
+    \item \textbf{Approach}: Optimal shrinkage $\hat{y}_{\text{shrunk}} = (1-\alpha)\hat{y} + \alpha \bar{y}_{\text{PID}}$, with $\alpha$ tuned per-target via LOO-CV.
+    \item \textbf{LB}: 0.008088
+    \item \textbf{Key finding}: Shrinkage improved LOO-CV but hurt LB for depth and left-right. Only angle benefited from shrinkage ($\alpha = 0.44$), suggesting angle predictions were noisy while depth/left-right predictions carried useful within-PID signal.
+\end{itemize}
+
+\subsection{v13: Biomechanics Feature Engineering}
+\label{sec:v13}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Exhaustive literature review on basketball shooting biomechanics identified specific joint angles, body mechanics, and consistency metrics linked to shot outcomes.
+    \item \textbf{Approach}: Added 41 new biomechanics-informed features (guide hand, trunk mechanics, wrist snap, follow-through, centre of mass, body alignment). Expanded feature set to 1,056. Used heavily regularised XGBoost with PID-adaptive hyperparameters.
+    \item \textbf{LB}: \textbf{0.008043}
+    \item \textbf{Significance}: Tied for best submission up to this point. The biomechanics features, combined with heavy regularisation, produced the most generalisable model yet. SHAP analysis confirmed that guide hand features were top-ranked for left-right prediction, and wrist snap metrics ranked highly for depth.
+\end{itemize}
+
+\subsection{v14: Advanced Feature Selection}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: With 1,056 features and only $\sim$70 samples per PID, aggressive feature selection might reduce overfitting.
+    \item \textbf{Approach}: Stability selection, variance thresholding, and correlation-based filtering. Reduced feature set to $\sim$200--500 features depending on the selection method.
+    \item \textbf{LB}: 0.008043 (A2 baseline, identical to v13)
+    \item \textbf{Lesson}: Feature selection neither helped nor hurt. The XGBoost regularisation was already performing implicit feature selection effectively.
+\end{itemize}
+
+\subsection{v15: Ridge Ensemble and Ball Trajectory}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Test whether linear models (Ridge) could complement XGBoost, and whether ball trajectory features add value.
+    \item \textbf{Approach}: Ridge regression with $\alpha$ tuned per PID. Ensemble of Ridge and XGBoost. Added ball trajectory derivative features.
+    \item \textbf{LB results}:
+    \begin{itemize}
+        \item \texttt{v15\_xgb}: 0.008070
+        \item \texttt{v15\_v13ensemble}: (tested)
+        \item \texttt{v15\_v13mix40}: 0.008588 (blending hurt)
+    \end{itemize}
+    \item \textbf{Lesson}: Ridge--XGBoost blending made predictions worse. With so few samples, model diversity introduced noise.
+\end{itemize}
+
+\subsection{v16: Deep Feature Engineering (Head, Finger, Foot)}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Extract features from previously unused keypoints (nose for head tilt, thumbs/pinkies for finger splay, heels for foot pressure).
+    \item \textbf{Approach}: Head orientation, finger spread dynamics, foot stability features.
+    \item \textbf{LB results}:
+    \begin{itemize}
+        \item \texttt{v16\_full}: 712.605 --- \textbf{catastrophic bug}: predictions were not scaled to $[0,1]$.
+        \item \texttt{v16\_full\_scaled}: 0.008048
+        \item \texttt{v16\_fingers\_scaled}: 0.008135
+    \end{itemize}
+    \item \textbf{Lessons}: (1) Always validate submission format. The unscaled submission produced a score 88,000$\times$ worse. (2) Head/finger/foot features added marginal noise; the full set barely matched v13.
+\end{itemize}
+
+\subsection{v17: Gap-Closing Pipeline}
+\label{sec:v17}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Close the gap to the top-3 leaderboard (0.006774). Systematic exploration of 9 experiments including per-PID tuning, Huber loss, calibration, multi-seed ensembling, and per-PID feature selection.
+    \item \textbf{LB results}:
+    \begin{itemize}
+        \item \texttt{v17\_top100}: 0.008083 (top-100 features)
+        \item \texttt{v17\_pid\_top100}: 0.008152 (per-PID top-100)
+        \item \texttt{v17\_multiseed}: \textbf{0.008039} $\leftarrow$ \textbf{BEST EVER}
+    \end{itemize}
+    \item \textbf{Key insight}: The multi-seed ensemble (5 seeds, averaged predictions) achieved the best LB score by reducing variance in individual tree-building randomness. This is a pure variance reduction mechanism that does not risk overfitting.
+\end{itemize}
+
+\subsection{v18: Temporal CNN Model}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Revisit deep learning with improved architecture (PID conditioning, per-PID normalisation, data augmentation).
+    \item \textbf{Approach}: 1D-CNN with PID embeddings, per-PID trajectory normalisation, Gaussian noise augmentation, and cosine-annealing learning rate schedule.
+    \item \textbf{LB}: Not submitted (LOO-CV was worse than v13).
+    \item \textbf{Lesson}: Even with architectural improvements, deep learning could not overcome the $N = 345$ data limitation.
+\end{itemize}
+
+\subsection{v19: UMAP Manifold and CNN Autoencoder Features}
+\label{sec:v19}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Capture non-linear structure in the trajectory space via unsupervised manifold learning and autoencoder embeddings.
+    \item \textbf{Approach}: 70 UMAP/PCA/Isomap features + 48 CNN autoencoder bottleneck features, combined with 1,056 tabular features.
+    \item \textbf{LOO-CV results}:
+    \begin{itemize}
+        \item Tabular only: 0.008124
+        \item Tabular + UMAP: 0.007974
+        \item Tabular + AE: 0.008175
+        \item \textbf{Full combo}: \textbf{0.007933} (best LOO-CV)
+    \end{itemize}
+    \item \textbf{LB results}:
+    \begin{itemize}
+        \item \texttt{v19\_full}: 0.008509 (much worse!)
+        \item \texttt{v19\_full\_5seed}: 0.008068
+    \end{itemize}
+    \item \textbf{Lesson}: \textbf{Definitive LOO-CV failure.} The manifold features learned training-set-specific structure that did not transfer to the test distribution. Despite a 1.6\% LOO-CV improvement, the LB score was 5.8\% \textit{worse}. The 5-seed ensemble partially mitigated the damage by averaging out the noise from the non-generalising features.
+\end{itemize}
+
+\subsection{v20: Anti-Shrinkage and Aggressive Per-PID Models}
+\label{sec:v20}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Motivation}: Forensic analysis (Section~\ref{sec:forensic}) revealed predictions were too compressed toward PID means. Hypothesis: less regularisation and anti-shrinkage would increase within-PID prediction spread and recover signal.
+    \item \textbf{Approach}:
+    \begin{enumerate}
+        \item \textbf{Anti-shrinkage}: Push v13 predictions \textit{away} from PID means by a factor $f > 1$: $\hat{y}_{\text{new}} = \bar{y}_{\text{PID}} + f \cdot (\hat{y} - \bar{y}_{\text{PID}})$.
+        \item \textbf{Less-regularised XGBoost}: ``Mild'' config with max\_depth$= 4$, lr$= 0.03$, min\_child\_weight$= 5$.
+    \end{enumerate}
+    \item \textbf{LOO-CV}: Mild config achieved \textbf{0.007956} (3.7\% better than v13\_std). Cherry-pick per-target: \textbf{0.007789}.
+    \item \textbf{LB results}:
+    \begin{itemize}
+        \item \texttt{v20\_mild\_5seed}: 0.008235
+        \item \texttt{v20\_best\_mild\_as11}: 0.008276
+        \item \texttt{v20\_cherrypick}: 0.008074
+    \end{itemize}
+    \item \textbf{Lesson}: Less regularisation improved LOO-CV but worsened LB. The pattern is now unmistakable: \textbf{every approach that improves LOO-CV by reducing regularisation makes the model less robust on the test set.}
+\end{itemize}
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Complete Performance Summary}
+% ═════════════════════════════════════════════════════════════════
+
+\begin{landscape}
+\begin{longtable}{clllc}
+\caption{All submissions ranked by public leaderboard score.} \\
+\toprule
+\textbf{Rank} & \textbf{Submission} & \textbf{Version} & \textbf{Key Idea} & \textbf{LB Score} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Rank} & \textbf{Submission} & \textbf{Version} & \textbf{Key Idea} & \textbf{LB Score} \\
+\midrule
+\endhead
+1 & \texttt{v17\_multiseed} & v17 & Multi-seed ensemble, heavy regularisation & \textbf{0.008039} \\
+2 & \texttt{v13\_biomechanics} & v13 & Biomechanics features, PID-adaptive & 0.008043 \\
+3 & \texttt{v14\_a2\_baseline} & v14 & Feature selection (matched v13) & 0.008043 \\
+4 & \texttt{v16\_full\_scaled} & v16 & Head/finger/foot features & 0.008048 \\
+5 & \texttt{v19\_full\_5seed} & v19 & UMAP + AE + tabular, 5-seed & 0.008068 \\
+6 & \texttt{v15\_xgb} & v15 & XGBoost with ball trajectory & 0.008070 \\
+7 & \texttt{v20\_cherrypick} & v20 & Per-target config + anti-shrink & 0.008074 \\
+8 & \texttt{v17\_top100} & v17 & Top-100 feature selection & 0.008083 \\
+9 & \texttt{v12\_shrinkage\_fixed} & v12 & Optimal shrinkage toward PID mean & 0.008088 \\
+10 & \texttt{v3\_fixed\_final} & v3 & Fixed release frame detection & 0.008124 \\
+11 & \texttt{v16\_fingers\_scaled} & v16 & Finger splay features & 0.008135 \\
+12 & \texttt{v17\_pid\_top100} & v17 & Per-PID top-100 features & 0.008152 \\
+13 & \texttt{v3\_p5fix} & v3 & PID-5 noise reduction & 0.008164 \\
+14 & \texttt{v3} & v3 & Baseline XGBoost & 0.008181 \\
+15 & \texttt{v9\_best} & v9 & LOO-CV optimised XGBoost & 0.008180 \\
+16 & \texttt{v3\_blend} & v3 & Blend of v3 variants & 0.008187 \\
+17 & \texttt{v3\_fixed\_multiseed} & v3 & Multi-seed average & 0.008200 \\
+18 & \texttt{v10\_combined\_shallow} & v10 & Physics-informed features & 0.008201 \\
+19 & \texttt{v20\_mild\_5seed} & v20 & Less-regularised XGBoost & 0.008235 \\
+20 & \texttt{v20\_best\_mild\_as11} & v20 & Anti-shrinkage factor 1.1 & 0.008276 \\
+21 & \texttt{v3\_fixed\_p5fix} & v3 & Fixed + PID-5 fix & 0.008278 \\
+22 & \texttt{v9\_best\_5seed} & v9 & 5-seed average & 0.008344 \\
+23 & \texttt{v7\_hybrid\_70xgb\_30cnn} & v7 & XGBoost-CNN hybrid blend & 0.008392 \\
+24 & \texttt{v3\_ensemble} & v3 & v3 variant ensemble & 0.008431 \\
+25 & \texttt{v7\_target\_v1} & v7 & Target-specific CNN & 0.008504 \\
+26 & \texttt{v19\_full} & v19 & Full UMAP + AE + tabular & 0.008509 \\
+27 & \texttt{v15\_v13mix40} & v15 & Ridge--XGBoost blend & 0.008588 \\
+28 & \texttt{v6\_stack\_p5fix} & v6 & Stacking + PID-5 fix & 0.008861 \\
+29 & \texttt{v6\_stack} & v6 & Stacking ensemble & 0.008930 \\
+30 & \texttt{v3\_optuna} & v3 & Optuna HP tuning & 0.008948 \\
+31 & \texttt{v7\_smart\_v1} & v7 & Smart feature selection CNN & 0.009043 \\
+32 & \texttt{v13\_pidmean\_blend50} & v20 & 50/50 blend with PID mean & 0.009404 \\
+33 & \texttt{v4\_fixed} & v4 & Release frame fix only & 0.009523 \\
+34 & \texttt{pid\_mean} & -- & Pure PID mean (no model) & 0.012518 \\
+35 & \texttt{v16\_full} & v16 & Unscaled predictions (bug) & 712.605 \\
+\bottomrule
+\end{longtable}
+\end{landscape}
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Forensic Analysis}
+\label{sec:forensic}
+% ═════════════════════════════════════════════════════════════════
+
+A critical diagnostic analysis was conducted after v19's disappointing LB results to understand the fundamental behaviour of our predictions.
+
+\subsection{Test Set Composition}
+
+The test set contains 113 shots distributed approximately equally across 5 PIDs (22--24 each), mirroring the training distribution ($\sim$69 per PID). No distribution shift in PID composition.
+
+\subsection{Prediction Spread Analysis}
+
+A key diagnostic compared the standard deviation of our predictions to the standard deviation of the training targets:
+
+\begin{table}[H]
+\centering
+\caption{Prediction spread ratio ($\sigma_{\text{pred}} / \sigma_{\text{train}}$) for the best submissions. A ratio $< 1$ indicates predictions are more compressed than the truth.}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Submission} & \textbf{Angle} & \textbf{Depth} & \textbf{Left-Right} \\
+\midrule
+v13 (LB: 0.008043) & 0.857 & 0.611 & 0.631 \\
+v17 (LB: 0.008039) & 0.863 & 0.633 & 0.635 \\
+v19 (LB: 0.008509) & 0.861 & 0.638 & 0.629 \\
+PID mean (LB: 0.013) & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Per-PID spread ratios} were even more dramatic. For angle predictions, the per-PID $\sigma_{\text{pred}} / \sigma_{\text{train}}$ ranged from \textbf{0.12 to 0.29}---the model was predicting $\sim$80\% less within-PID variance than reality for angle. Depth and left-right showed ratios of 0.35--0.74.
+
+\subsection{PID Mean as a Baseline}
+\label{sec:pid-mean}
+
+A ``no-model'' baseline was tested: predict the PID training mean for every test shot. Result: \textbf{LB = 0.012518}. This is 55\% worse than v13, proving that our model captures significant within-PID signal despite the compressed predictions.
+
+Blending v13 50/50 with PID means yielded LB = 0.009404, confirming that shrinking \textit{toward} PID means destroys information. The model's shot-level predictions, however compressed, carry real value.
+
+\subsection{Cross-Submission Correlation}
+
+All submissions achieved $> 0.996$ Pearson correlation for angle predictions, confirming ``angle is solved''---all models agree on angle predictions. Depth (0.94--0.97) and left-right (0.96--0.98) showed more variation between submissions, indicating these targets are where model design choices have the most impact.
+
+\subsection{Key Vulnerability: PID-5}
+
+PID-5 exhibited the highest variance in training ($\sigma_{\text{angle}} = 4.07^\circ$, $\sigma_{\text{depth}} = 8.1$, $\sigma_{\text{lr}} = 4.1$) and was responsible for the largest prediction changes between submissions. The top 10 most volatile shots (v13 $\to$ v19) were almost entirely PID-5, with depth shifting by $+2$ to $+5$ units on individual shots. PID-5 is the primary source of both risk and opportunity.
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Key Findings and Lessons Learned}
+% ═════════════════════════════════════════════════════════════════
+
+\subsection{LOO-CV is Unreliable in This Regime}
+\label{sec:loocv-failure}
+
+The single most important finding of this R\&D effort is that \textbf{Leave-One-Out CV is a poor model selection criterion when $N$ per group is small ($\sim$70) and the feature space is large ($\sim$1000)}.
+
+\begin{table}[H]
+\centering
+\caption{LOO-CV vs.\ Leaderboard: approaches that improved LOO-CV often worsened LB.}
+\begin{tabular}{lccl}
+\toprule
+\textbf{Approach} & \textbf{LOO-CV} & \textbf{LB} & \textbf{Direction} \\
+\midrule
+v13 baseline & 0.008265 & 0.008043 & -- \\
+v19 manifold features & 0.007933 & 0.008509 & LOO $\downarrow$, LB $\uparrow$ \\
+v20 mild (less reg) & 0.007956 & 0.008235 & LOO $\downarrow$, LB $\uparrow$ \\
+v20 cherry-pick & 0.007789 & 0.008074 & LOO $\downarrow$, LB $\uparrow$ \\
+v3 Optuna & improved & 0.008948 & LOO $\downarrow$, LB $\uparrow$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Root cause}: Leaving 1 out of 70 produces a training set nearly identical to the full set. The model barely changes, so LOO-CV rewards models that memorise the training data. In contrast, the test set contains genuinely unseen shots whose distribution may differ subtly.
+
+\textbf{Implication}: Any model selection or hyperparameter tuning based on LOO-CV will systematically prefer overfitting models. This explains why Optuna tuning, feature selection, and reduced regularisation all improved LOO-CV but worsened LB.
+
+\subsection{Regularisation Is King}
+
+The best-performing models (v13, v17) used the \textit{heaviest} regularisation:
+
+\begin{itemize}[itemsep=2pt]
+    \item \texttt{max\_depth} = 3 (shallow trees)
+    \item \texttt{learning\_rate} = 0.02 (slow learning)
+    \item \texttt{min\_child\_weight} = 10--15 (large leaf minimum)
+    \item \texttt{reg\_alpha} = 1.5--3.0, \texttt{reg\_lambda} = 5.0--8.0 (strong $L_1 / L_2$)
+\end{itemize}
+
+This aggressive regularisation was the primary defence against the model complexity vs.\ sample size problem.
+
+\subsection{Deep Learning Fails at $N = 345$}
+
+Every deep learning approach (1D-CNN, ST-GCN, CNN autoencoder) failed to match tabular XGBoost:
+\begin{itemize}[itemsep=2pt]
+    \item CNNs lack sufficient data to learn meaningful temporal filters.
+    \item ST-GCNs added graph-structural biases that were too rigid.
+    \item Autoencoders learned manifold structure that was training-set-specific.
+\end{itemize}
+With 345 samples and 63 channels $\times$ 240 frames, neural networks are in a catastrophically overparameterised regime.
+
+\subsection{Feature Engineering Has Diminishing Returns}
+
+\begin{itemize}[itemsep=2pt]
+    \item v3 (100 features) $\to$ v13 (1,056 features): LB improved 0.008181 $\to$ 0.008043 ($-1.7\%$).
+    \item v13 (1,056 features) $\to$ v19 (1,174 features): LB worsened to 0.008509.
+    \item The marginal value of additional features became negative beyond $\sim$1,000 features.
+\end{itemize}
+
+\subsection{Multi-Seed Ensembling Is the Only Free Lunch}
+
+The only technique that consistently helped on the leaderboard was multi-seed averaging: train the same model with different random seeds and average predictions. This reduces tree-construction randomness without risking overfitting.
+
+v17\_multiseed (LB: 0.008039) is our best submission, and its advantage comes entirely from variance reduction.
+
+\subsection{The Overfitting--Generalisation Spectrum}
+
+\begin{table}[H]
+\centering
+\caption{The overfitting--generalisation spectrum observed across approaches.}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Approach} & \textbf{LOO-CV} & \textbf{Likely generalises?} \\
+\midrule
+PID mean only & 0.014+ & \checkmark (no model) \\
+Heavy reg XGBoost & 0.008265 & \checkmark \\
+Mild reg XGBoost & 0.007956 & $\times$ \\
+Aggressive XGBoost & 0.009046 & $\times$ \\
+UMAP/AE features & 0.007933 & $\times$ \\
+Cherry-pick per-target & 0.007789 & $\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Gap Analysis: Our Best vs.\ Competition Leader}
+% ═════════════════════════════════════════════════════════════════
+
+\begin{table}[H]
+\centering
+\caption{Comparison with competition leaderboard positions.}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Position} & \textbf{LB Score} & \textbf{vs.\ Our Best} \\
+\midrule
+1st place & 0.006774 & $-15.7\%$ \\
+Our best (v17) & 0.008039 & -- \\
+PID mean (no model) & 0.012518 & $+55.7\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The gap to 1st place (0.008039 vs.\ 0.006774 = $-15.7\%$) is substantial. In the context of the PID-mean baseline:
+\begin{align*}
+    \text{Our improvement over PID mean} &: \frac{0.012518 - 0.008039}{0.012518 - 0.006774} = 77.9\% \\
+    \text{Top-1 improvement over PID mean} &: 100\%
+\end{align*}
+
+The top team extracts approximately 22\% more within-PID signal than we do. Possible explanations:
+\begin{enumerate}[itemsep=2pt]
+    \item \textbf{Superior feature engineering}: Better biomechanical features or feature transformations that capture within-PID shot variation.
+    \item \textbf{Better validation}: A validation strategy that does not suffer from LOO-CV's optimism bias.
+    \item \textbf{Different model class}: Potentially a model better suited to the small-$N$ regime (e.g., Gaussian Processes, Bayesian regression).
+    \item \textbf{Target-specific strategies}: Different models or feature sets for each target variable.
+    \item \textbf{External data}: If allowed, ball-tracking or hoop geometry priors.
+\end{enumerate}
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Approach Categories and Their Effectiveness}
+% ═════════════════════════════════════════════════════════════════
+
+\begin{table}[H]
+\centering
+\caption{Summary of strategy categories and their net impact on LB score.}
+\begin{tabular}{lccl}
+\toprule
+\textbf{Strategy} & \textbf{Helped?} & \textbf{Best LB} & \textbf{Verdict} \\
+\midrule
+Heavy-reg XGBoost & \checkmark & 0.008039 & Core winning approach \\
+Biomechanics features & \checkmark & 0.008043 & +1.7\% over basic stats \\
+Multi-seed ensemble & \checkmark & 0.008039 & Only free lunch \\
+Shrinkage (toward PID mean) & Mixed & 0.008088 & Helped angle, hurt depth/LR \\
+Feature selection & Neutral & 0.008043 & No impact with heavy reg \\
+Less regularisation & $\times$ & 0.008235 & LOO-CV trap \\
+Stacking/blending & $\times$ & 0.008861 & Added noise \\
+Deep learning (CNN) & $\times$ & 0.008392 & Insufficient data \\
+Graph networks (ST-GCN) & $\times$ & > 0.008 & Wrong inductive bias \\
+Manifold features (UMAP/AE) & $\times$ & 0.008509 & Training-set-specific \\
+Anti-shrinkage & $\times$ & 0.008276 & Amplified noise \\
+Optuna HP tuning & $\times$ & 0.008948 & Optimised LOO-CV, not LB \\
+Physics features & $\times$ & 0.008201 & Weak proxies without ball data \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Technical Infrastructure}
+% ═════════════════════════════════════════════════════════════════
+
+\subsection{Pipeline Scripts}
+
+A total of 20 Python scripts were developed, from \texttt{03\_v3\_pipeline.py} through \texttt{23\_v20\_anti\_shrink.py}. Each script is self-contained, loading data, building features, running LOO-CV, and generating submission files.
+
+\subsection{Computational Requirements}
+
+\begin{itemize}[itemsep=2pt]
+    \item \textbf{Hardware}: Apple Silicon MacBook (MPS GPU for PyTorch).
+    \item \textbf{Per-run LOO-CV time}: 12--15 minutes for XGBoost (345 leave-one-out iterations).
+    \item \textbf{Feature building time}: $\sim$25 seconds for 1,056 features on 345 samples.
+    \item \textbf{Total compute}: $\sim$50+ hours across all experiments.
+    \item \textbf{Peak submission count}: 118 submission files generated.
+\end{itemize}
+
+\subsection{Key Dependencies}
+
+\texttt{xgboost}, \texttt{scikit-learn}, \texttt{numpy}, \texttt{pandas}, \texttt{pytorch}, \texttt{umap-learn}, \texttt{shap}, \texttt{scipy}.
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Conclusions}
+% ═════════════════════════════════════════════════════════════════
+
+\begin{enumerate}[itemsep=4pt]
+    \item \textbf{Small-sample prediction is fundamentally constrained.} With $\sim$70 training samples per participant and $\sim$1000 features, the ceiling on model complexity is reached quickly. Heavy regularisation is not just helpful---it is essential.
+
+    \item \textbf{LOO-CV is dangerous in small-$N$ regimes.} It systematically rewards overfitting and misguides model selection. A more robust alternative (e.g., leave-$K$-out with $K \geq 5$, or repeated 5-fold) should be used for future work.
+
+    \item \textbf{Domain knowledge helps, but with diminishing returns.} The biomechanics-driven features (v13) improved performance by $\sim$1.7\% over pure statistics, but further feature engineering (v16, v19) yielded noise.
+
+    \item \textbf{Model diversity does not help at this scale.} Stacking, blending, and hybrid approaches consistently underperformed the standalone regularised XGBoost. The base models are too correlated and the meta-learner has too few examples to learn useful combination weights.
+
+    \item \textbf{Variance reduction through seed ensembling is the only safe technique.} It reduces random noise without introducing modelling risk.
+
+    \item \textbf{The 15.7\% gap to first place} likely requires a fundamentally different approach: either a better validation strategy, a different model class suited to small samples, or a qualitative leap in feature engineering.
+\end{enumerate}
+
+
+% ═════════════════════════════════════════════════════════════════
+\section{Future Work}
+% ═════════════════════════════════════════════════════════════════
+
+Based on the lessons learned, the most promising directions for future work are:
+
+\begin{enumerate}[itemsep=4pt]
+    \item \textbf{Better validation}: Replace LOO-CV with leave-$K$-out ($K \geq 5$) or repeated stratified splits to reduce optimism bias.
+
+    \item \textbf{Bayesian approaches}: Gaussian Process regression or Bayesian Ridge regression, which naturally handle uncertainty quantification in small-sample settings.
+
+    \item \textbf{Aggressive feature pruning}: Start from 1,056 features and aggressively prune to $\sim$20--30 using stability selection with the corrected validation. Less is more in this regime.
+
+    \item \textbf{Per-target model specialisation}: Given that angle, depth, and left-right have different characteristics and respond differently to modelling choices, fully independent pipelines for each target may be warranted.
+
+    \item \textbf{Functional data analysis}: Treat trajectories as continuous functions and use FDA techniques (B-splines, functional PCA) rather than discretised features.
+
+    \item \textbf{Transfer learning}: Pre-train temporal encoders on external motion capture datasets (e.g., Human3.6M) and fine-tune on the challenge data to overcome the small-sample limitation.
+\end{enumerate}
+
+\end{document}

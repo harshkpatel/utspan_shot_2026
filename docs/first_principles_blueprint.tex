@@ -1,0 +1,492 @@
+% ─────────────────────────────────────────────────────────────────────────────
+%  SPLxUTSPAN 2026 — First-Principles Blueprint: Breaking the 0.0080 Barrier
+%  Compiled with:  pdflatex → bibtex → pdflatex → pdflatex
+% ─────────────────────────────────────────────────────────────────────────────
+\documentclass[11pt, letterpaper]{article}
+
+% ── Geometry & Layout ───────────────────────────────────────────────────────
+\usepackage[margin=1in]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+
+% ── Fonts & Encoding ───────────────────────────────────────────────────────
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% ── Maths ──────────────────────────────────────────────────────────────────
+\usepackage{amsmath, amssymb}
+
+% ── Tables ─────────────────────────────────────────────────────────────────
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcolumntype{C}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+
+% ── Graphics & Colours ─────────────────────────────────────────────────────
+\usepackage{graphicx}
+\usepackage[dvipsnames, table]{xcolor}
+\definecolor{AccentBlue}{HTML}{2563EB}
+\definecolor{WarnRed}{HTML}{DC2626}
+\definecolor{GoodGreen}{HTML}{16A34A}
+\definecolor{NoteGray}{HTML}{6B7280}
+\definecolor{SectionBlue}{HTML}{1E3A5F}
+\definecolor{BoxBg}{HTML}{F0F4FA}
+\definecolor{ShiftOrange}{HTML}{D97706}
+
+% ── Boxes & Callouts ──────────────────────────────────────────────────────
+\usepackage[most]{tcolorbox}
+
+\newtcolorbox{importantbox}{
+  colback=WarnRed!5, colframe=WarnRed!70!black,
+  fonttitle=\bfseries, title=Important,
+  arc=2pt, boxrule=0.8pt, left=6pt, right=6pt, top=4pt, bottom=4pt
+}
+
+\newtcolorbox{cautionbox}{
+  colback=orange!5, colframe=orange!70!black,
+  fonttitle=\bfseries, title=Caution,
+  arc=2pt, boxrule=0.8pt, left=6pt, right=6pt, top=4pt, bottom=4pt
+}
+
+\newtcolorbox{notebox}{
+  colback=AccentBlue!5, colframe=AccentBlue!60!black,
+  fonttitle=\bfseries, title=Note,
+  arc=2pt, boxrule=0.8pt, left=6pt, right=6pt, top=4pt, bottom=4pt
+}
+
+\newtcolorbox{tipbox}{
+  colback=GoodGreen!5, colframe=GoodGreen!60!black,
+  fonttitle=\bfseries, title=Tip,
+  arc=2pt, boxrule=0.8pt, left=6pt, right=6pt, top=4pt, bottom=4pt
+}
+
+\newtcolorbox{verdictbox}{
+  colback=BoxBg, colframe=SectionBlue!70!black,
+  fonttitle=\bfseries, title=Verdict,
+  arc=3pt, boxrule=1pt, left=8pt, right=8pt, top=6pt, bottom=6pt
+}
+
+\newtcolorbox{shiftbox}[1][]{
+  colback=ShiftOrange!5, colframe=ShiftOrange!70!black,
+  fonttitle=\bfseries, title={#1},
+  arc=2pt, boxrule=0.8pt, left=6pt, right=6pt, top=4pt, bottom=4pt
+}
+
+% ── Hyperlinks ─────────────────────────────────────────────────────────────
+\usepackage[
+  colorlinks=true,
+  linkcolor=SectionBlue,
+  citecolor=AccentBlue,
+  urlcolor=AccentBlue
+]{hyperref}
+
+% ── Headers & Section Styling ──────────────────────────────────────────────
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{NoteGray}{SPLxUTSPAN 2026 — First-Principles Blueprint}}
+\fancyhead[R]{\small\textcolor{NoteGray}{\thepage}}
+\renewcommand{\headrulewidth}{0.4pt}
+
+\usepackage{titlesec}
+\titleformat{\section}
+  {\Large\bfseries\color{SectionBlue}}
+  {\thesection}{1em}{}[\vspace{-4pt}\textcolor{AccentBlue}{\rule{\textwidth}{0.6pt}}]
+\titleformat{\subsection}
+  {\large\bfseries\color{SectionBlue!80}}
+  {\thesubsection}{0.8em}{}
+\titleformat{\subsubsection}
+  {\normalsize\bfseries\color{SectionBlue!60}}
+  {\thesubsubsection}{0.6em}{}
+
+% ── Lists ──────────────────────────────────────────────────────────────────
+\usepackage{enumitem}
+\setlist[itemize]{leftmargin=*, itemsep=2pt, parsep=0pt}
+\setlist[enumerate]{leftmargin=*, itemsep=2pt, parsep=0pt}
+
+% ── Bibliography ───────────────────────────────────────────────────────────
+\usepackage[numbers, sort&compress]{natbib}
+\bibliographystyle{plainnat}
+
+% ── Custom Commands ────────────────────────────────────────────────────────
+\newcommand{\mse}{\mathrm{MSE}}
+\newcommand{\feat}[1]{\texttt{#1}}
+\newcommand{\target}[1]{\textbf{\textcolor{AccentBlue}{#1}}}
+
+
+% ════════════════════════════════════════════════════════════════════════════
+%                              DOCUMENT
+% ════════════════════════════════════════════════════════════════════════════
+\begin{document}
+
+% ── Title Page ─────────────────────────────────────────────────────────────
+\begin{titlepage}
+  \centering
+  \vspace*{2cm}
+
+  {\Huge\bfseries\color{SectionBlue}
+    First-Principles Blueprint\\[8pt]
+    Breaking the 0.0080 Barrier}
+
+  \vspace{1.5cm}
+
+  {\Large\color{NoteGray}
+    A Physics-Informed Strategy for the\\
+    SPLxUTSPAN 2026 Data Challenge}
+
+  \vspace{2cm}
+
+  \begin{tcolorbox}[
+    colback=BoxBg, colframe=AccentBlue!50!black,
+    width=0.7\textwidth, arc=4pt, boxrule=0.6pt,
+    halign=center
+  ]
+    \textbf{Current Best} \hfill \textbf{Competition Leader}\\[4pt]
+    \texttt{v17\_multiseed}: $\mse = 0.008039$ \hfill \texttt{Tavi3340}: $\mse = 0.006619$\\[10pt]
+    \textbf{Performance Gap:} \textcolor{WarnRed}{\textbf{$-15.7\%$}}\\[10pt]
+    \textbf{Companion Document:} R\&D Report (v1--v20)\\[4pt]
+    \textbf{Date:} February 17, 2026
+  \end{tcolorbox}
+
+  \vfill
+  {\large\color{NoteGray} Internal Strategy Document --- Next Steps for v21+}
+  \vspace{1cm}
+\end{titlepage}
+
+% ── Table of Contents ──────────────────────────────────────────────────────
+\tableofcontents
+\newpage
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{Executive Summary}
+% ═══════════════════════════════════════════════════════════════════════════
+
+\begin{verdictbox}
+  You have not failed. You have simply discovered the theoretical asymptote of what \textbf{black-box tabular machine learning} can achieve in a continuous, small-$n$, high-noise physics regime.
+\end{verdictbox}
+
+\noindent
+Twenty model versions, spanning XGBoost ablation, deep learning (1D-CNN, ST-GCN), manifold learning (UMAP, Isomap, CNN autoencoder), stacking ensembles, and exhaustive biomechanical feature engineering, have converged to a hard performance wall at $\mse \approx 0.0080$. The competition leader sits at $\mse = 0.006619$---a 15.7\% gap that has resisted every conventional tabular ML technique.
+
+When every advanced technique plateaus simultaneously, the diagnosis is not insufficient engineering. It is a fundamental \textbf{Inductive Bias Mismatch} between the algorithms deployed and the Data Generating Process (DGP). To close this gap, the pipeline must shift from data-driven feature hacking to \emph{physics-informed modelling}.
+
+This document provides:
+\begin{enumerate}
+  \item A first-principles \textbf{epistemological diagnosis} of exactly why the current pipeline has stalled (Section~\ref{sec:diagnosis}).
+  \item A 5-step \textbf{mathematical blueprint} to break the 0.0080 barrier (Section~\ref{sec:blueprint}).
+  \item A concrete \textbf{v21 pipeline specification} (Section~\ref{sec:v21}).
+\end{enumerate}
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{The Epistemological Diagnosis}
+\label{sec:diagnosis}
+% ═══════════════════════════════════════════════════════════════════════════
+
+This section dissects the four root causes behind the performance ceiling. Each diagnosis is grounded in mathematical first principles.
+
+\subsection{The XGBoost Inductive Bias Trap}
+\label{sec:xgb-trap}
+
+Basketball free throws are governed by smooth, continuous Newtonian mechanics---projectile motion, rotational kinematics, and energy conservation. XGBoost, however, is a \textbf{piecewise constant step-function approximator}. It partitions the feature space using axis-aligned orthogonal cuts, producing rectangular decision regions with constant predictions within each region.
+
+To approximate a smooth physical curve $f(x)$ with a step function, a tree ensemble needs sufficient data density to construct fine-grained ``stairs'' along every relevant dimension. With only $n = 69$ training samples per participant and $p \approx 1{,}056$ features, the data density in the relevant subspace is catastrophically low.
+
+\begin{importantbox}
+  When heavily regularised (as in v13, the winning configuration), XGBoost essentially \emph{flattens out}: it uses its few available splits merely to identify \emph{which player is shooting} and predicts their baseline mean. It is mathematically incapable of extrapolating continuous physical gradients beyond the training support.
+\end{importantbox}
+
+\noindent
+Formally, XGBoost's approximation error for a $C^2$-smooth target function scales as:
+\begin{equation}
+  \epsilon_{\text{approx}} \propto \frac{1}{L^{2/d}}
+  \label{eq:approx-error}
+\end{equation}
+where $L$ is the number of leaves and $d$ is the effective dimensionality. With $n = 69$ and aggressive regularisation ($L \ll n$), this error dominates. A continuous regressor (e.g., a Gaussian Process with an RBF kernel) does not suffer this limitation.
+
+
+\subsection{The Anti-Shrinkage Paradox}
+\label{sec:anti-shrinkage}
+
+Forensic analysis (documented in the R\&D Report, Section~6) revealed that predictions are systematically \emph{compressed} toward participant means. Per-PID prediction spread ratios $\sigma_{\text{pred}} / \sigma_{\text{train}}$ ranged from 0.12 to 0.86 across targets. The v20 ``anti-shrinkage'' strategy attempted to artificially expand this spread by scaling predictions away from PID means:
+\[
+  \hat{y}_{\text{new}} = \bar{y}_{\text{PID}} + f \cdot (\hat{y} - \bar{y}_{\text{PID}}), \quad f > 1
+\]
+This worsened the leaderboard score.
+
+\begin{notebox}
+  \textbf{Why anti-shrinkage fails.} Under MSE optimisation, prediction shrinkage is not a bug---it is a \emph{feature}. When a model lacks deterministic signal (epistemic uncertainty), the Bayes-optimal strategy to minimise MSE is to shrink predictions toward the unconditional mean:
+  \[
+    \hat{y}_{\text{Bayes}} \to \bar{y} \quad \text{as epistemic uncertainty} \to \infty
+  \]
+  Shrinkage is a rational defence mechanism against noisy features. Artificially scaling up variance does not recover signal; it linearly amplifies noise $\varepsilon$, which \emph{quadratically} inflates MSE:
+  \[
+    \mse(f \cdot \varepsilon) = f^2 \cdot \mse(\varepsilon)
+  \]
+\end{notebox}
+
+
+\subsection{The Noise Amplification of Kinematics}
+\label{sec:noise-amp}
+
+Physics-informed features were introduced in v10 (launch velocity, kinetic energy, angular momentum), but provided no improvement ($\mse = 0.008201$ vs.\ baseline $0.008043$). The root cause is \textbf{noise amplification through finite differencing}.
+
+Deriving velocity from raw 3D pose data via $v(t) = \frac{x(t) - x(t-1)}{\Delta t}$ amplifies high-frequency camera tracking jitter. If the raw position signal contains noise with standard deviation $\sigma_x$, the derived velocity has noise $\sigma_v = \sqrt{2}\,\sigma_x / \Delta t$, and the acceleration noise is $\sigma_a = \sqrt{6}\,\sigma_x / \Delta t^2$---an \emph{exponential} amplification.
+
+Kinetic energy features ($\frac{1}{2}mv^2$) compound this further: if velocity contains 20\% relative noise, the kinetic energy estimate contains $\sim$40\% noise. At this noise level, the physics features carry more jitter than signal, and the model rightfully ignores them during regularised training.
+
+\begin{cautionbox}
+  Finite-differencing raw markerless pose data without smoothing produces kinematics features that are dominated by camera noise, not true biomechanical signal. The model is \emph{correct} to ignore them.
+\end{cautionbox}
+
+
+\subsection{The LOO-CV Illusion}
+\label{sec:loocv}
+
+The R\&D report proved conclusively that LOO-CV is unreliable in this regime. Every approach that improved LOO-CV by reducing regularisation worsened the leaderboard score. The formal explanation is straightforward:
+
+Leaving 1 out of 69 shots produces a training set that is \textbf{98.5\% identical} across folds. LOO-CV in this regime evaluates \emph{model stability and memorisation capacity}, not generalisation to unseen distributional variation. When Optuna was used to tune hyperparameters against LOO-CV, it optimised for the noise signature of those specific 345 holdouts, inducing \textbf{hyperparameter optimism bias}.
+
+\begin{table}[ht]
+  \centering
+  \caption{LOO-CV vs.\ Leaderboard: systematic divergence. Approaches that improved LOO-CV consistently worsened the public leaderboard score.}
+  \label{tab:loocv-vs-lb}
+  \begin{tabular}{@{} l c c l @{}}
+    \toprule
+    \textbf{Approach} & \textbf{LOO-CV} & \textbf{LB} & \textbf{Direction} \\
+    \midrule
+    v13 baseline             & 0.008265 & 0.008043 & --- \\
+    v19 manifold features    & 0.007933 & 0.008509 & LOO $\downarrow$, LB $\uparrow$ \\
+    v20 mild (less reg)      & 0.007956 & 0.008235 & LOO $\downarrow$, LB $\uparrow$ \\
+    v20 cherry-pick          & 0.007789 & 0.008074 & LOO $\downarrow$, LB $\uparrow$ \\
+    v3 Optuna                & improved & 0.008948 & LOO $\downarrow$, LB $\uparrow$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{The First-Principles Blueprint}
+\label{sec:blueprint}
+% ═══════════════════════════════════════════════════════════════════════════
+
+To break the 0.0080 barrier, the pipeline must inject strict physical priors and completely remove the model's burden of learning human anatomy. The following five paradigm shifts are ordered by expected impact.
+
+
+% ── Shift 1 ────────────────────────────────────────────────────────────────
+\subsection{Shift 1: Within-Subject Z-Transform}
+\label{sec:z-transform}
+
+\begin{shiftbox}[Core Idea]
+  Convert the problem from ``predict absolute shot outcome'' to ``predict \emph{deviation from each player's baseline}.'' This pools the physics across all participants.
+\end{shiftbox}
+
+Currently, the model wastes the majority of its capacity learning the baseline anatomical differences between the 5 players (height, arm length, stylistic form). By standardising per-PID, we convert this into a pure ``physics of deviations'' problem.
+
+\subsubsection{Procedure}
+
+\begin{enumerate}
+  \item For each PID, compute training means and standard deviations of the targets ($\mu_{\text{PID}}^{(y)}$, $\sigma_{\text{PID}}^{(y)}$) and all continuous features ($\mu_{\text{PID}}^{(x)}$, $\sigma_{\text{PID}}^{(x)}$).
+
+  \item Standardise both inputs and outputs into within-subject Z-scores:
+  \begin{equation}
+    z_y = \frac{y - \mu_{\text{PID}}^{(y)}}{\sigma_{\text{PID}}^{(y)}}, \qquad
+    z_x = \frac{x - \mu_{\text{PID}}^{(x)}}{\sigma_{\text{PID}}^{(x)}}
+    \label{eq:z-transform}
+  \end{equation}
+
+  \item Train the model to predict $z_y$ from $z_x$.
+
+  \item At inference, un-scale using the \textbf{training} parameters:
+  \begin{equation}
+    \hat{y} = \hat{z}_y \cdot \sigma_{\text{PID}}^{(y)} + \mu_{\text{PID}}^{(y)}
+    \label{eq:un-scale}
+  \end{equation}
+\end{enumerate}
+
+\subsubsection{Why This Is a Breakthrough}
+
+Physics is universally invariant. The rule \emph{``releasing 1 standard deviation faster than your normal timing makes the shot go 1 standard deviation deeper''} applies identically to all 5 players. By centering and scaling per player:
+\begin{itemize}
+  \item Human anatomy is stripped from the feature space.
+  \item Five isolated $n = 14$ per-PID datasets merge into a single, dense $n = 69$ manifold (per-PID models) or $n = 345$ manifold (pooled model).
+  \item PID-5's chaotic variance, which currently dominates the MSE loss gradient, is completely neutralised.
+\end{itemize}
+
+
+% ── Shift 2 ────────────────────────────────────────────────────────────────
+\subsection{Shift 2: Functional Data Analysis for Noiseless Kinematics}
+\label{sec:fda}
+
+\begin{shiftbox}[Core Idea]
+  Treat joint trajectories as continuous functions, not discrete point samples.
+  Extract noise-free derivatives via analytical differentiation of smoothing splines.
+\end{shiftbox}
+
+The failure of v10 physics features (Section~\ref{sec:noise-amp}) was not a failure of physics---it was a failure of \emph{discretisation}. The solution is Functional Data Analysis (FDA).
+
+\subsubsection{Procedure}
+
+\begin{enumerate}
+  \item \textbf{Isolate the signal window.} Extract the 3D coordinates of the shooting hand, wrist, and elbow for the \textbf{10--15 frames prior to release} only. Discard the rest of the timeline---it is biomechanical setup noise.
+
+  \item \textbf{Fit smoothing splines.} For each coordinate, fit a Cubic Smoothing Spline (\texttt{scipy.interpolate.UnivariateSpline}) with a smoothing parameter tuned to absorb high-frequency camera jitter while preserving biomechanical dynamics.
+
+  \item \textbf{Compute analytical derivatives.} Evaluate the \textbf{exact} 1st derivative (velocity) and 2nd derivative (acceleration) of the spline at $t_{\text{release}}$:
+  \begin{equation}
+    v_{\text{release}} = s'(t_{\text{release}}), \qquad
+    a_{\text{release}} = s''(t_{\text{release}})
+    \label{eq:spline-derivs}
+  \end{equation}
+
+  \item \textbf{Feature set reduction.} These smoothed, noise-free kinematic vectors ($v_{\text{release}}, a_{\text{release}}$ for $\sim$3 joints $\times$ 3 axes) contain more true causal signal than all 1,056 tabular features combined. Prune the feature set aggressively to these $\sim$20 core kinematic variables.
+\end{enumerate}
+
+\begin{tipbox}
+  The smoothing spline acts as a low-pass filter with a mathematically principled cutoff. Unlike ad-hoc moving averages, it preserves the shape of the true trajectory while suppressing noise---and provides exact derivatives at any point via analytical differentiation.
+\end{tipbox}
+
+
+% ── Shift 3 ────────────────────────────────────────────────────────────────
+\subsection{Shift 3: Target Cascading}
+\label{sec:cascade}
+
+\begin{shiftbox}[Core Idea]
+  Chain predictions through the causal physics: Angle $\to$ Depth $\to$ Left/Right.
+\end{shiftbox}
+
+Cross-submission correlation analysis confirmed that \target{Angle} is effectively solved (Pearson $r > 0.996$ across all submissions). In Newtonian projectile mechanics, \target{Depth} and \target{Left/Right} are causally dependent on the release angle---they are not independent targets.
+
+\subsubsection{Procedure}
+
+\begin{enumerate}
+  \item Train the \target{Angle} model first using the FDA kinematic features.
+  \item Generate \textbf{out-of-fold (OOF)} predictions for Angle on the training set.
+  \item Pass \feat{Predicted\_Angle} as a first-class input feature into the \target{Depth} model.
+  \item Similarly, pass both \feat{Predicted\_Angle} and \feat{Predicted\_Depth} into the \target{Left/Right} model.
+\end{enumerate}
+
+\begin{notebox}
+  This is not feature leakage. The Angle predictions are generated out-of-fold, ensuring no information about the training target leaks into the downstream models. The cascaded features encode high-fidelity, deterministic physical trajectory constraints that the Depth and Left/Right models would otherwise need to rediscover from raw kinematics.
+\end{notebox}
+
+
+% ── Shift 4 ────────────────────────────────────────────────────────────────
+\subsection{Shift 4: Continuous-Prior Regressors}
+\label{sec:regressors}
+
+\begin{shiftbox}[Core Idea]
+  Replace XGBoost with algorithms whose inductive bias matches the DGP: smooth, continuous, low-dimensional physical functions.
+\end{shiftbox}
+
+The XGBoost bias trap (Section~\ref{sec:xgb-trap}) is fundamental: no amount of regularisation can make a step-function approximator smoothly interpolate physics. Two alternative model classes are mathematically suited to this regime:
+
+\subsubsection{Bayesian Ridge Regression}
+
+A highly regularised linear model, when fed with \emph{nonlinear physical features} (e.g., $v^2$, $v \cdot \sin\theta$, $\|a\|$), can capture the essential physics while maintaining strong generalisation guarantees. With $\sim$20 FDA features and Bayesian regularisation, the effective degrees of freedom remain far below $n = 69$.
+
+\subsubsection{Gaussian Process Regression (GPR)}
+
+GPs with an RBF or Mat\'ern kernel inherently assume the underlying function is a smooth manifold. Key advantages in this regime:
+\begin{itemize}
+  \item \textbf{Smooth interpolation:} If a player releases the ball slightly faster than seen in training, a GP will smoothly extrapolate the expected depth. XGBoost \emph{cannot} do this---it reverts to the nearest leaf constant.
+  \item \textbf{Principled uncertainty:} GPs provide calibrated prediction intervals, enabling informed decisions about when to trust the model.
+  \item \textbf{Kernel composition:} Domain knowledge can be injected directly via kernel design (e.g., a periodic kernel for cyclic joint angles plus an RBF kernel for spatial features).
+\end{itemize}
+
+\begin{table}[ht]
+  \centering
+  \caption{Comparison of regressor inductive biases for the free-throw DGP.}
+  \label{tab:regressors}
+  \begin{tabular}{@{} l c c c @{}}
+    \toprule
+    \textbf{Property} & \textbf{XGBoost} & \textbf{Bayesian Ridge} & \textbf{GP (RBF)} \\
+    \midrule
+    Function class       & Piecewise constant & Linear in features & Smooth manifold \\
+    Extrapolation        & Nearest leaf       & Linear              & Smooth \\
+    Handles $n = 69$?    & Poorly             & Well                & Well \\
+    Physics injection    & Via features only  & Via feature design  & Via kernel \\
+    Uncertainty          & None               & Bayesian posterior  & Full posterior \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+
+% ── Shift 5 ────────────────────────────────────────────────────────────────
+\subsection{Shift 5: Repeated Stratified Group K-Fold CV}
+\label{sec:cv}
+
+\begin{shiftbox}[Core Idea]
+  Kill LOO-CV. Replace with Repeated Stratified Group 5-Fold CV to regain trust in local validation.
+\end{shiftbox}
+
+\subsubsection{Procedure}
+
+\begin{enumerate}
+  \item Use \textbf{$k = 5$ folds}, stratified by PID so every validation fold contains exactly $\sim$14 shots per player.
+  \item \textbf{Repeat} the splitting 10 times with different random seeds.
+  \item Report the mean and standard deviation of sMSE across all $5 \times 10 = 50$ held-out evaluations.
+\end{enumerate}
+
+\subsubsection{Why This Works}
+
+By holding out a massive 20\% chunk of each player's data at once, the model is forced to evaluate actual generalisation. Unlike LOO-CV (where each fold trains on 98.5\% of the data), 5-fold CV creates genuinely challenging holdout sets. The repetition across 10 random seeds provides a robust estimate of performance variance.
+
+\begin{table}[ht]
+  \centering
+  \caption{Comparison of validation strategies in the $n = 69$ per-PID regime.}
+  \label{tab:cv-comparison}
+  \begin{tabular}{@{} l c c c @{}}
+    \toprule
+    \textbf{Strategy} & \textbf{Train \%} & \textbf{Eval Points} & \textbf{Reliability} \\
+    \midrule
+    LOO-CV          & 98.5\% & 1 per fold   & \textcolor{WarnRed}{\textbf{Poor}} \\
+    5-Fold CV       & 80\%   & $\sim$14 per fold & \textcolor{GoodGreen}{\textbf{Good}} \\
+    Repeated 5-Fold & 80\%   & $\sim$14 $\times$ 10 & \textcolor{GoodGreen}{\textbf{Excellent}} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+\section{The v21 Pipeline Specification}
+\label{sec:v21}
+% ═══════════════════════════════════════════════════════════════════════════
+
+Table~\ref{tab:v21} summarises the complete v21 pipeline, integrating all five paradigm shifts into a single coherent workflow.
+
+\begin{table}[ht]
+  \centering
+  \caption{The v21 pipeline: five paradigm shifts integrated into a single workflow.}
+  \label{tab:v21}
+  \begin{tabularx}{\textwidth}{@{} c X l @{}}
+    \toprule
+    \textbf{Step} & \textbf{Action} & \textbf{Section} \\
+    \midrule
+    1 & Drop the 1,000 statistical features. Extract FDA spline-derivatives at the exact release frame ($\sim$20 kinematic variables). & \S\ref{sec:fda} \\
+    2 & Standardise all features and targets into within-PID Z-scores to eliminate anatomical baseline bias. & \S\ref{sec:z-transform} \\
+    3 & Chain out-of-fold Angle predictions into the Depth and Left/Right models as first-class features. & \S\ref{sec:cascade} \\
+    4 & Swap XGBoost for Bayesian Ridge Regression or Gaussian Process Regression. & \S\ref{sec:regressors} \\
+    5 & Validate exclusively with Repeated 5-Fold Stratified CV ($k=5$, 10 repeats). & \S\ref{sec:cv} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\begin{verdictbox}
+  You have built a beautifully engineered Ferrari, but you are trying to drive it through a dense forest. Align your mathematical assumptions with the physical reality of a basketball shot, and that 15\% gap will collapse.
+\end{verdictbox}
+
+
+% ═══════════════════════════════════════════════════════════════════════════
+%  References
+% ═══════════════════════════════════════════════════════════════════════════
+\newpage
+\bibliography{references}
+
+\end{document}

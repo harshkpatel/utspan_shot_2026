@@ -1,0 +1,37 @@
+# Data files
+data/
+cache/
+*.npy
+*.csv
+*.zip
+
+# LaTeX build artifacts
+*.aux
+*.log
+*.out
+*.synctex.gz
+*.toc
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+
+# Models/scalers (provided by competition)
+models/
+
+# Submissions
+submissions/
+results/
+
+# Agent artifacts
+.gemini/
+.agent/
+.agents/

@@ -1,0 +1,84 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{titlesec}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+
+\titlespacing*{\section}{0pt}{1.2ex}{0.8ex}
+\titlespacing*{\subsection}{0pt}{1ex}{0.5ex}
+\titlespacing*{\paragraph}{0pt}{0.8ex}{0.5em}
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}
+
+\title{\vspace{-2em}\textbf{SPL$\times$UTSPAN 2026 Data Challenge --- Methodology}\vspace{-1em}}
+\author{Team Name}
+\date{}
+
+\begin{document}
+\maketitle
+
+\textbf{GitHub:} \url{https://github.com/LINK_HERE}
+
+\section{Overview}
+
+Our approach predicts basketball free-throw landing outcomes (Angle, Depth, Left/Right) by combining two complementary feature representations --- \textbf{handcrafted biomechanical features} and \textbf{pretrained MotionBERT embeddings} --- with per-participant XGBoost models and optimal shrinkage toward participant means. This dual representation captures both interpretable biomechanical signals and latent motion patterns that handcrafted features may miss.
+
+\section{Data Representation}
+
+The raw data consists of 3D keypoint trajectories from markerless motion capture. We remap 15 tracked joints to the Human3.6M (H36M) 17-joint skeleton format, inferring Spine (midpoint of Hip and Neck) and Thorax (midpoint of shoulders). Each shot is represented as a $(T, 17, 3)$ tensor, hip-centered and normalized by torso length for scale invariance, then zero-padded to 243 frames.
+
+A critical preprocessing step is \textbf{release frame detection}. Using the H36M wrist joint (R\_Wrist), we compute frame-wise speed via finite differences, smooth with a 5-frame moving average, and find the peak within the 15\%--95\% temporal window. We blend this with the wrist's vertical peak position (weight: 40\% speed, 60\% height when vertical range exceeds 0.5 units) to robustly identify the moment of ball release. This anchors all phase-relative features.
+
+\section{Feature Engineering}
+
+\subsection{Biomechanical Features ($\sim$106)}
+
+We extract literature-driven biomechanical features from the H36M skeleton in six categories:
+
+\paragraph{Release Mechanics (15):} Joint angles at release (elbow, shoulder, both knees), trunk forward and lateral lean, release height (absolute and above hip), shoulder elevation angle, guide hand separation distance/lateral offset/height difference, left elbow angle, shoulder height asymmetry, and hip alignment.
+
+\paragraph{Release Velocities (12):} Wrist speed and its 3D components ($v_x, v_y, v_z$), wrist speed squared, release elevation and lateral angles, horizontal launch speed, elbow and shoulder speeds at release, and wrist acceleration magnitude. Velocities are computed via centered finite differences over a $\pm$3-frame window.
+
+\paragraph{Kinetic Chain Timing (6):} Peak velocity frame for each joint in the proximal-to-distal sequence (Hip $\rightarrow$ R\_Knee $\rightarrow$ R\_Shoulder $\rightarrow$ R\_Elbow $\rightarrow$ R\_Wrist). We compute inter-joint timing gaps, a chain quality score (fraction of pairs activated in correct order), and total chain span duration.
+
+\paragraph{Phase Segmentation (8):} We segment each shot into preparation (start to maximum knee flexion), ascent (knee flexion to release), and follow-through (release to end). Features include phase durations and ratios, maximum knee flexion angle, knee angle at release, knee extension rate during ascent, and hip vertical rise speed.
+
+\paragraph{Follow-Through (6):} Wrist trajectory straightness (ratio of displacement to path length), deceleration magnitude, mean and standard deviation of post-release speed, and elbow angle stability (mean and std) during the first 30 post-release frames.
+
+\paragraph{Trajectory Statistics (59):} For five key joints (R\_Wrist, R\_Elbow, R\_Shoulder, Hip, Neck), we compute per-axis mean, standard deviation, and range across the full shot. Additionally, for four joints (R\_Wrist, R\_Elbow, L\_Wrist, L\_Elbow), we compute mean, max, and standard deviation of frame-wise speed.
+
+\subsection{MotionBERT Embeddings ($\sim$150 after PCA)}
+
+We leverage a pretrained \textbf{MotionBERT DSTformer} --- a Dual-Stream Spatial-Temporal transformer originally trained for 3D human pose estimation --- to extract deep motion representations. The preprocessed $(243, 17, 3)$ skeleton sequences are passed through the frozen encoder, producing $(243, 17, 512)$ spatial-temporal features. We mean-pool across the temporal dimension to obtain a $(17, 512) = 8{,}704$-dimensional embedding per shot.
+
+To reduce dimensionality and noise, we apply PCA to compress the 8,704-dimensional embeddings to 150 components, retaining $>$95\% of the explained variance. This was determined via ablation: PCA(100) and PCA(200) yielded worse leaderboard performance than PCA(150).
+
+\subsection{Combined Representation}
+
+The final feature matrix concatenates the 106 raw biomechanical features with the 150 PCA-compressed MotionBERT embeddings, yielding \textbf{256 features per shot}. This combination was validated through ablation experiments testing embeddings-only, biomechanical-only, PCA-compressed handcrafted features, and various PCA dimensionalities.
+
+\section{Modeling Strategy}
+
+\paragraph{Per-target independent regression:} We train separate models for Angle, Depth, and Left/Right, as these targets respond to different biomechanical mechanisms.
+
+\paragraph{Per-participant modeling:} We train separate XGBoost models per participant ID. Free-throw biomechanics are highly individual --- each participant has unique anthropometry, release mechanics, and consistency profiles. Per-PID models learn participant-specific feature-to-outcome mappings rather than averaging across shooting styles.
+
+\paragraph{Leave-One-Out Cross-Validation:} Within each participant's data ($\sim$66--74 shots), we evaluate via LOOCV. For each held-out shot, we train XGBoost on the remaining $N-1$ shots and predict. This is necessary given the small per-participant sample sizes, where $k$-fold splitting would be unreliable.
+
+\paragraph{Optimal Shrinkage:} After obtaining out-of-fold predictions, we apply \textbf{shrinkage toward the LOO-corrected participant mean}. For each held-out sample $i$ in participant $p$, the shrunk prediction is: $\hat{y}_i^{\text{shrunk}} = (1 - \alpha) \hat{y}_i^{\text{oof}} + \alpha \cdot \bar{y}_{p \setminus i}$ where $\bar{y}_{p \setminus i}$ is the mean of participant $p$'s other samples (excluding $i$ to prevent leakage). The optimal $\alpha$ is swept from $-0.5$ to $1.0$ per target. We observed target-specific patterns in the optimal shrinkage.
+
+\paragraph{XGBoost Configuration:} We use conservative regularization to prevent overfitting on small per-PID datasets: \texttt{max\_depth=3}, \texttt{min\_child\_weight=10}, \texttt{reg\_alpha=1.5}, \texttt{reg\_lambda=5.0}, \texttt{learning\_rate=0.02}, \texttt{subsample=0.7}, \texttt{colsample\_bytree=0.6}, with 500 estimators and the histogram tree method.
+
+\section{Submission Generation}
+
+For each participant and target, we train XGBoost on all of that participant's training data and predict their test shots. We apply the target-specific optimal shrinkage toward the participant's training mean. To reduce variance, we average predictions across \textbf{5 random seeds}. Final predictions are MinMax-scaled to $[0, 1]$ using the provided scaler parameters.
+
+\section{Validation and Ablation}
+
+Our ablation study compared 10 feature configurations across all targets. The winning configuration (raw handcrafted + PCA(150) MotionBERT embeddings) achieved the best average shrunk LOOCV sMSE. Key findings: (1) raw handcrafted features outperformed PCA-compressed variants, suggesting important biomechanical signals exist in individual features; (2) MotionBERT embeddings provide complementary information, improving over handcrafted-only; (3) PCA(150) was the sweet spot for embedding compression.
+
+\end{document}
